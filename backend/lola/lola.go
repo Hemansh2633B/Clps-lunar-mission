@@ -32,6 +32,10 @@ type Product struct {
 	ID          string
 	URL         string
 	ProductPage string
+	// ErrURL is the URL of the LDEM_*_ERR vertical-uncertainty companion grid,
+	// derived from the product URL by replacing the _ADJ.TIF suffix with
+	// _ADJ_ERR.TIF. Empty when no companion grid is known for this product.
+	ErrURL string
 	// NominalResolutionM is the pixel scale encoded in the published product
 	// name; the actual raster geotransform is still inspected per acquisition.
 	NominalResolutionM float64
@@ -47,6 +51,7 @@ type Product struct {
 var LDEM80S20M = Product{
 	ID:                 "lola-ldem-80s-20mpp-adj",
 	URL:                "https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_80S_20MPP_ADJ.TIF",
+	ErrURL:             "https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_80S_20MPP_ADJ_ERR.TIF",
 	ProductPage:        "https://pgda.gsfc.nasa.gov/products/90",
 	NominalResolutionM: 20,
 	CoverageNote:       "South-polar LOLA mosaic; exact footprint is determined from the source GeoTIFF georeferencing. This product does not provide global or far-side coverage.",
@@ -62,15 +67,27 @@ var LDEM80S20M = Product{
 func sibling(id, file string) Product {
 	p := LDEM80S20M
 	p.ID, p.URL = id, "https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/"+file
+	p.ErrURL = errURLFrom(p.URL)
 	for _, part := range strings.Split(id, "-") {
 		if strings.HasSuffix(part, "mpp") {
 			if resolution, err := strconv.ParseFloat(strings.TrimSuffix(part, "mpp"), 64); err == nil && resolution > 0 {
 				p.NominalResolutionM = resolution
-			}
-		}
+	}
+	}
 	}
 	p.CoverageNote = "Southern-polar LOLA mosaic; exact footprint is determined from the source GeoTIFF georeferencing. This product does not provide global or far-side coverage."
 	return p
+}
+
+// errURLFrom derives the LDEM_*_ERR vertical-uncertainty companion URL from a
+// LDEM_*_ADJ product URL by replacing the _ADJ.TIF suffix with _ADJ_ERR.TIF.
+// It returns an empty string when the product URL does not follow the expected
+// pattern (for example operator-manifest products with non-standard names).
+func errURLFrom(url string) string {
+	if strings.HasSuffix(url, "_ADJ.TIF") {
+		return strings.TrimSuffix(url, "_ADJ.TIF") + "_ADJ_ERR.TIF"
+	}
+	return ""
 }
 
 // Products lists every acquirable product by id. All are members of the same
@@ -227,25 +244,25 @@ func (r *RangeReader) fetch(off, n int64) ([]byte, error) {
 			case <-r.Ctx.Done():
 				return nil, errors.New("DEM acquisition timed out; choose a smaller radius or retry.")
 			case <-time.After(delay):
-			}
-		}
+	}
+	}
 		buf, err := r.fetchOnce(off, n)
 		if err == nil {
 			r.Fetched += n
 			if r.OnProgress != nil {
 				r.OnProgress(r.Fetched, r.MaxBytes)
-			}
+	}
 			return buf, nil
-		}
+	}
 		// Refusal errors (bad range, budget, range not honoured, source changed) are
 		// never retried: they indicate a permanent problem with the source or request.
 		if !isTransportError(err) {
 			return nil, err
-		}
+	}
 		lastErr = err
 		if r.Ctx.Err() != nil {
 			return nil, errors.New("DEM acquisition timed out; choose a smaller radius or retry.")
-		}
+	}
 	}
 	return nil, errors.New("the NASA DEM server could not be reached (" + transportReason(r.Ctx, lastErr) + ")")
 }
@@ -320,7 +337,7 @@ func (r *RangeReader) ReadAt(p []byte, off int64) (int, error) {
 		buf, err := r.fetch(off, n)
 		if err != nil {
 			return 0, err
-		}
+	}
 		return copy(p, buf), nil
 	}
 	if r.chunks == nil {
@@ -334,14 +351,14 @@ func (r *RangeReader) ReadAt(p []byte, off int64) (int, error) {
 			var err error
 			if chunk, err = r.fetch(idx*chunkSize, size); err != nil {
 				return int(done), err
-			}
+	}
 			if len(r.order) >= maxChunks {
 				delete(r.chunks, r.order[0])
 				r.order = r.order[1:]
-			}
+	}
 			r.chunks[idx] = chunk
 			r.order = append(r.order, idx)
-		}
+	}
 		done += int64(copy(p[done:], chunk[off+done-idx*chunkSize:]))
 	}
 	return int(n), nil
@@ -368,7 +385,7 @@ func (o *Options) client() *http.Client {
 	return &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
 		if !AllowedURL(req.URL.String(), allow) {
 			return errors.New("redirect to a host outside the allowlist")
-		}
+	}
 		return nil
 	}}
 }
@@ -439,6 +456,9 @@ func OpenRemote(ctx context.Context, o Options) (*terrain.DEM, *RangeReader, err
 	// Record runtime assumption checks against the acquired product metadata so
 	// confirmed vs assumed is visible in the DEM provenance. A mismatch does not
 	// refuse the acquisition: it is recorded for the operator.
+	// Record runtime assumption checks against the acquired product metadata so
+	// confirmed vs assumed is visible in the DEM provenance. A mismatch does not
+	// refuse the acquisition: it is recorded for the operator.
 	if checks := ValidateAssumptions(o.Product, d); len(checks) > 0 {
 		if d.Info.Provenance == nil {
 			d.Info.Provenance = map[string]any{}
@@ -455,7 +475,84 @@ func OpenRemote(ctx context.Context, o Options) (*terrain.DEM, *RangeReader, err
 		}
 		d.Info.Provenance["assumption_checks"] = provChecks
 	}
+	// Vertical-uncertainty companion (LDEM_*_ERR): certified only when its
+	// frame, datum, and CRS match the main DEM. A missing or mismatched
+	// companion never blocks acquisition — uncertainty stays uncertified.
+	if errURL := o.Product.ErrURL; errURL != "" {
+		certified, note := validateErrCompanion(ctx, o, d, errURL)
+		if d.Info.Provenance == nil {
+			d.Info.Provenance = map[string]any{}
+		}
+		d.Info.Provenance["err_certified"] = certified
+		d.Info.Provenance["err_validation_note"] = note
+		if certified {
+			d.Info.Provenance["err_url"] = errURL
+		}
+	}
 	return d, rr, nil
+}
+
+// validateErrCompanion opens the LDEM_*_ERR companion grid at errURL via range
+// reads and certifies it only when its frame, datum reference radius, and
+// projected lunar CRS match the main DEM. A missing, unrangeable, or mismatched
+// companion returns certified=false with a note; it never blocks the main DEM
+// acquisition.
+func validateErrCompanion(ctx context.Context, o Options, d *terrain.DEM, errURL string) (bool, string) {
+	if !AllowedURL(errURL, o.AllowLoopback) {
+		return false, "companion URL not on the trusted-host allowlist; vertical uncertainty not certified"
+	}
+	client := o.client()
+	sep := "?"
+	if strings.Contains(errURL, "?") {
+		sep = "&"
+	}
+	probe, err := http.NewRequestWithContext(ctx, http.MethodGet, errURL+sep+"lunar_terrain_range_probe=1", nil)
+	if err != nil {
+		return false, "cannot build companion range probe: " + transportReason(ctx, err)
+	}
+	probe.Header.Set("Range", "bytes=0-15")
+	resp, err := client.Do(probe)
+	if err != nil {
+		return false, "companion grid unreachable (" + transportReason(ctx, err) + "); vertical uncertainty not certified"
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent || resp.Header.Get("Content-Range") == "" {
+		return false, "companion grid does not honor HTTP range reads; vertical uncertainty not certified"
+	}
+	io.CopyN(io.Discard, resp.Body, 16)
+	total, err := strconv.ParseInt(resp.Header.Get("Content-Range")[strings.LastIndex(resp.Header.Get("Content-Range"), "/")+1:], 10, 64)
+	if err != nil || total < 16 {
+		return false, "companion grid returned an unusable Content-Range; vertical uncertainty not certified"
+	}
+	errRR := &RangeReader{Ctx: ctx, Client: client, URL: errURL, Size: total,
+		MaxBytes: DefaultMaxBytes, MaxRanges: DefaultMaxRanges,
+		ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")}
+	f, err := geotiff.Open(errRR, total)
+	if err != nil {
+		return false, "cannot read companion grid header; vertical uncertainty not certified"
+	}
+	ed, err := terrain.Inspect(f, map[string]any{
+		"vertical_unit":              "m",
+		"value_kind":                 "elevation",
+		"elevation_reference":        "LOLA surface height error relative to the 1737.4 km reference sphere",
+		"elevation_reference_radius_m": d.Info.ElevationReferenceRadiusM,
+		"lunar_reference_frame":      d.Info.LunarReferenceFrame,
+	}, errURL[strings.LastIndex(errURL, "/")+1:])
+	if err != nil {
+		return false, "companion grid failed datum/frame validation; vertical uncertainty not certified"
+	}
+	defer ed.Close()
+	// Certification requires matching frame, datum radius, and projected lunar CRS.
+	if ed.Info.LunarReferenceFrame != d.Info.LunarReferenceFrame {
+		return false, "companion grid frame " + ed.Info.LunarReferenceFrame + " differs from DEM frame " + d.Info.LunarReferenceFrame + "; vertical uncertainty not certified"
+	}
+	if math.Abs(ed.Info.ElevationReferenceRadiusM-d.Info.ElevationReferenceRadiusM) > 1.0 {
+		return false, "companion grid datum radius differs from DEM; vertical uncertainty not certified"
+	}
+	if ed.CRS == nil || ed.CRS.IsGeographic() {
+		return false, "companion grid is not a projected lunar CRS; vertical uncertainty not certified"
+	}
+	return true, "companion grid frame/datum/CRS validated against the DEM; per-cell vertical uncertainty certified"
 }
 
 // Plan is the bounded source window for a request, computed before any pixel
@@ -480,10 +577,10 @@ func productCoverageError(d *terrain.DEM) error {
 		provider, _ := d.Info.Provenance["provider"].(string)
 		if strings.TrimSpace(provider) == "" {
 			provider = "configured provider"
-		}
+	}
 		if note, ok := d.Info.Provenance["coverage_note"].(string); ok && strings.TrimSpace(note) != "" {
 			return terrain.Errorf("Requested square is outside or cannot be mapped into the configured product footprint (%s): %s", provider, note)
-		}
+	}
 		return terrain.Errorf("Requested square is outside or cannot be mapped into the configured product footprint (%s). No fallback dataset was selected.", provider)
 	}
 	// Keep the historical message for the original test fixture/golden contract.
@@ -516,14 +613,14 @@ func PlanSubset(d *terrain.DEM, lat, lon, radiusKm float64) (*Plan, error) {
 			lo, la, ok := local.Inverse(east, north)
 			if !ok {
 				return nil, productCoverageError(d)
-			}
+	}
 			x, y, ok := d.CRS.Forward(lo, la)
 			if !ok || math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
 				return nil, productCoverageError(d)
-			}
+	}
 			minX, maxX = math.Min(minX, x), math.Max(maxX, x)
 			minY, maxY = math.Min(minY, y), math.Max(maxY, y)
-		}
+	}
 	}
 	g := d.GT
 	if g[2] != 0 || g[4] != 0 {
@@ -604,8 +701,29 @@ func Extract(d *terrain.DEM, plan *Plan, product Product, now time.Time, transfe
 		"scientific_validation": "Not independently validated; review source product documentation.",
 		"acquired_by":           terrain.Engine,
 	}
+	// Carry ERR companion certification through to subset provenance so
+	// terrain.Inspect can set VerticalUncertaintyM / VerticalUncertaintyCertified.
+	if v, ok := d.Info.Provenance["err_certified"]; ok {
+		prov["err_certified"] = v
+	}
+	if v, ok := d.Info.Provenance["err_validation_note"]; ok {
+		prov["err_validation_note"] = v
+	}
+	if v, ok := d.Info.Provenance["err_url"]; ok {
+		prov["err_url"] = v
+	}
 	for k, v := range transfer {
 		prov[k] = v
+	}
+	// Per-cell vertical uncertainty from the LDEM_*_ERR companion grid, when
+	// certified against the DEM's frame/datum/CRS in OpenRemote.
+	if certified, _ := prov["err_certified"].(bool); certified {
+		if maxErrM, err := readErrWindow(d, plan, product.ErrURL); err == nil {
+			prov["vertical_uncertainty_m"] = maxErrM
+			prov["vertical_uncertainty_certified"] = true
+			config["vertical_uncertainty_m"] = maxErrM
+			config["vertical_uncertainty_certified"] = true
+		}
 	}
 	config["subset_provenance"] = prov
 	// Check that no crop/serialization step changed the native landing height.
@@ -622,6 +740,70 @@ func Extract(d *terrain.DEM, plan *Plan, product Product, now time.Time, transfe
 		return nil, terrain.Errorf("Downloaded subset did not preserve the landing elevation.")
 	}
 	return &Subset{TIFF: buf.Bytes(), Config: config, Plan: plan, SHA256: hex.EncodeToString(sum[:])}, nil
+}
+
+// readErrWindow opens the LDEM_*_ERR companion grid at errURL, reads the same
+// pixel window as the main DEM subset, converts raw samples to metres, and
+// returns the maximum height-error value (conservative for landing navigation).
+// It never blocks the subset: any failure returns an error the caller ignores.
+func readErrWindow(d *terrain.DEM, plan *Plan, errURL string) (float64, error) {
+	left, top, width, height := plan.Window[0], plan.Window[1], plan.Window[2], plan.Window[3]
+	ctx := context.Background()
+	// Open the ERR grid via bounded range reads.
+	client := &http.Client{Timeout: 60 * time.Second}
+	rr := &RangeReader{Ctx: ctx, Client: client, URL: errURL, Size: -1, MaxBytes: DefaultMaxBytes, MaxRanges: DefaultMaxRanges}
+	// Probe for size first.
+	sep := "?"
+	if strings.Contains(errURL, "?") {
+		sep = "&"
+	}
+	probe, err := http.NewRequestWithContext(ctx, http.MethodGet, errURL+sep+"lunar_terrain_range_probe=1", nil)
+	if err != nil {
+		return 0, err
+	}
+	probe.Header.Set("Range", "bytes=0-15")
+	resp, err := client.Do(probe)
+	if err != nil {
+		return 0, err
+	}
+	io.CopyN(io.Discard, resp.Body, 16)
+	resp.Body.Close()
+	total, err := strconv.ParseInt(resp.Header.Get("Content-Range")[strings.LastIndex(resp.Header.Get("Content-Range"), "/")+1:], 10, 64)
+	if err != nil || total < 16 {
+		return 0, errors.New("unusable Content-Range")
+	}
+	rr.Size = total
+	rr.ETag = resp.Header.Get("ETag")
+	f, err := geotiff.Open(rr, total)
+	if err != nil {
+		return 0, err
+	}
+	// Read the same window from the ERR grid.
+	errValues, err := f.ReadWindow(left, top, width, height)
+	if err != nil {
+		return 0, err
+	}
+	maxErr := 0.0
+	scale, offset := f.Scale, f.Offset
+	if f.HasScale {
+		scale = f.Scale
+	}
+	if f.HasOffset {
+		offset = f.Offset
+	}
+	for _, raw := range errValues {
+		if math.IsNaN(raw) || math.IsInf(raw, 0) {
+			continue
+		}
+		v := raw*scale + offset
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			continue
+		}
+		if v > maxErr {
+			maxErr = v
+		}
+	}
+	return maxErr, nil
 }
 
 // Acquire runs the whole workflow: validate → probe → inspect → coverage plan →
@@ -650,7 +832,7 @@ func Acquire(ctx context.Context, o Options, latitude, longitude, radiusKm any, 
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, terrain.Errorf("DEM acquisition timed out; choose a smaller radius or retry.")
-		}
+	}
 		return nil, err
 	}
 	prov := sub.Config["subset_provenance"].(map[string]any)

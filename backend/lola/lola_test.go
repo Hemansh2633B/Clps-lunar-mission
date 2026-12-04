@@ -495,3 +495,242 @@ func TestValidateAssumptionsFlagsMismatch(t *testing.T) {
 		t.Fatalf("nominal resolution mismatch should not confirm, got %+v", c)
 	}
 }
+
+// Vertical-uncertainty companion (LDEM_*_ERR) ingestion tests.
+
+func TestErrURLFromDerivesCompanionURL(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_80S_20MPP_ADJ.TIF",
+			"https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_80S_20MPP_ADJ_ERR.TIF"},
+		{"https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_80N_20MPP_ADJ.TIF",
+			"https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_80N_20MPP_ADJ_ERR.TIF"},
+		{"https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_80S_20MPP.TIF", ""},
+		{"https://example.invalid/data/foo.tif", ""},
+		{"", ""},
+	}
+	for _, c := range cases {
+		if got := errURLFrom(c.in); got != c.want {
+			t.Fatalf("errURLFrom(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// errRangeServer serves a GeoTIFF file like a COG host (206 + Content-Range).
+type errRangeServer struct {
+	*rangeServer
+}
+
+func newErrRangeServer(t *testing.T, path string) *errRangeServer {
+	return &errRangeServer{newRangeServer(t, path)}
+}
+
+// writeErrGeoTiff builds a small polar-stereographic GeoTIFF whose CRS and
+// geotransform match the given radius/scale, with band Scale/Offset so raw
+// samples convert to metres of height error.
+func writeErrGeoTiff(t *testing.T, radiusM, scaleM float64, data []float64, scale, offset float64) []byte {
+	t.Helper()
+	crs := lunarcrs.Sphere(lunarcrs.PolarStereographic, radiusM, -90, 0, -90)
+	var buf bytes.Buffer
+	if err := geotiff.Write(&buf, geotiff.WriteOptions{
+		Width:         32,
+		Height:        32,
+		BitsPerSample: 32,
+		SampleFormat:  geotiff.SampleFloat,
+		Data:          data,
+		Geotransform:  [6]float64{-304000, scaleM, 0, 304000, 0, -scaleM},
+		GeoKeys:       crs.GeoKeys(),
+		Scale:         &scale,
+		Offset:        &offset,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// demForErrValidation returns an opened DEM whose frame/radius match the
+// companion grid, so validation can certify.
+func demForErrValidation(t *testing.T, radiusM float64) *terrain.DEM {
+	t.Helper()
+	d := inspectSynthetic(t, radiusM, 20)
+	return d
+}
+
+func TestValidateErrCompanionCertifiesMatchingCompanion(t *testing.T) {
+	// Companion grid: constant raw samples -> scaled error values.
+	data := make([]float64, 32*32)
+	for i := range data {
+		data[i] = 3.0 // raw -> 3*1 + 0 = 3 m error
+	}
+	errBytes := writeErrGeoTiff(t, 1_737_400.0, 20, data, 1.0, 0.0)
+	srv := newErrRangeServer(t, writeTempFile(t, "ERR.tif", errBytes))
+
+	d := demForErrValidation(t, 1_737_400.0)
+	defer d.Close()
+	o := Options{Product: Product{ErrURL: srv.URL + "/ERR.tif"}, AllowLoopback: true}
+
+	certified, note := validateErrCompanion(context.Background(), o, d, srv.URL+"/ERR.tif")
+	if !certified {
+		t.Fatalf("expected certified companion, got %q", note)
+	}
+	if !strings.Contains(note, "certified") {
+		t.Fatalf("note should mention certification: %q", note)
+	}
+}
+
+func TestValidateErrCompanionRejectsNoCRS(t *testing.T) {
+	// A companion grid with no CRS at all cannot pass Inspect, so validation
+	// must refuse certification rather than treat a missing CRS as a match.
+	data := make([]float64, 32*32)
+	for i := range data {
+		data[i] = 3.0
+	}
+	var buf bytes.Buffer
+	if err := geotiff.Write(&buf, geotiff.WriteOptions{
+		Width:         32,
+		Height:        32,
+		BitsPerSample: 32,
+		SampleFormat:  geotiff.SampleFloat,
+		Data:          data,
+		Geotransform:  [6]float64{-304000, 20, 0, 304000, 0, -20},
+		GeoKeys:       map[int]geotiff.GeoKey{},
+		Scale:         ptr(1.0),
+		Offset:        ptr(0.0),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := newErrRangeServer(t, writeTempFile(t, "ERR.tif", buf.Bytes()))
+
+	d := demForErrValidation(t, 1_737_400.0)
+	defer d.Close()
+	o := Options{Product: Product{ErrURL: srv.URL + "/ERR.tif"}, AllowLoopback: true}
+
+	certified, _ := validateErrCompanion(context.Background(), o, d, srv.URL+"/ERR.tif")
+	if certified {
+		t.Fatal("expected companion with no CRS to reject certification")
+	}
+}
+
+// ptr returns a pointer to v, for optional Scale/Offset fields.
+func ptr(v float64) *float64 { return &v }
+
+func TestValidateErrCompanionRejectsNonAllowlistedHost(t *testing.T) {
+	data := make([]float64, 32*32)
+	errBytes := writeErrGeoTiff(t, 1_737_400.0, 20, data, 1.0, 0.0)
+	writeTempFile(t, "ERR.tif", errBytes)
+
+	d := demForErrValidation(t, 1_737_400.0)
+	defer d.Close()
+	o := Options{Product: Product{}, AllowLoopback: false}
+
+	certified, _ := validateErrCompanion(context.Background(), o, d, "https://evil.example/ERR.tif")
+	if certified {
+		t.Fatal("expected non-allowlisted host to reject certification")
+	}
+}
+
+func TestReadErrWindowReturnsMaxScaledError(t *testing.T) {
+	// raw 0..9 -> scaled 0..9 m (scale 1, offset 0); max is 9.
+	data := make([]float64, 32*32)
+	for i := range data {
+		data[i] = float64(i % 10)
+	}
+	errBytes := writeErrGeoTiff(t, 1_737_400.0, 20, data, 1.0, 0.0)
+	srv := newErrRangeServer(t, writeTempFile(t, "ERR.tif", errBytes))
+
+	// Window covering rows/cols 0..3 includes raw 0..9 -> max 9 m.
+	plan := &Plan{Window: [4]int{0, 0, 4, 4}}
+	maxErr, err := readErrWindow(demForErrValidation(t, 1_737_400.0), plan, srv.URL+"/ERR.tif")
+	if err != nil {
+		t.Fatalf("readErrWindow: %v", err)
+	}
+	if maxErr != 9.0 {
+		t.Fatalf("expected max error 9 m, got %v", maxErr)
+	}
+}
+
+// writeTempFile writes data to a temp file and returns its path.
+func writeTempFile(t *testing.T, name string, data []byte) string {
+	t.Helper()
+	path := t.TempDir() + "/" + name
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestExtractPropagatesCertifiedUncertainty(t *testing.T) {
+	// Build a remote DEM whose ERR companion certifies, then run Extract and
+	// confirm vertical_uncertainty_m reaches subset config/provenance.
+	// roughDEM is a properly georeferenced south-polar raster where (-89.5, 45)
+	// is a valid landing point (used by the golden downloader tests).
+	mainSrv := newRangeServer(t, roughDEM)
+
+	// ERR grid: 512x512 (covers any roughDEM subset window), constant raw 2.5
+	// with scale 1 / offset 0 -> 2.5 m max error, projected lunar CRS.
+	errData := make([]float64, 512*512)
+	for i := range errData {
+		errData[i] = 2.5
+	}
+	crs := lunarcrs.Sphere(lunarcrs.PolarStereographic, 1_737_400.0, -90, 0, -90)
+	var errBuf bytes.Buffer
+	if err := geotiff.Write(&errBuf, geotiff.WriteOptions{
+		Width:         512,
+		Height:        512,
+		BitsPerSample: 32,
+		SampleFormat:  geotiff.SampleFloat,
+		Data:          errData,
+		Geotransform:  [6]float64{-304000, 20, 0, 304000, 0, -20},
+		GeoKeys:       crs.GeoKeys(),
+		Scale:         ptr(1.0),
+		Offset:        ptr(0.0),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	errSrv := newErrRangeServer(t, writeTempFile(t, "ERR.tif", errBuf.Bytes()))
+
+	// OpenRemote the main DEM with a product whose ErrURL points at the ERR server.
+	d, _, err := OpenRemote(context.Background(), Options{
+		Product: Product{
+			ID:          "test-err",
+			URL:         mainSrv.URL + "/data/LDEM_TEST.TIF",
+			ErrURL:      errSrv.URL + "/ERR.tif",
+			Assumptions: lolaAssumptions(),
+		},
+		AllowLoopback: true,
+	})
+	if err != nil {
+		t.Fatalf("OpenRemote: %v", err)
+	}
+	defer d.Close()
+
+	if d.Info.Provenance["err_certified"] != true {
+		t.Fatalf("companion not certified during OpenRemote: %v", d.Info.Provenance)
+	}
+
+	plan, err := PlanSubset(d, -89.5, 45.0, 2.0)
+	if err != nil {
+		t.Fatalf("PlanSubset: %v", err)
+	}
+	fixed := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+	sub, err := Extract(d, plan, Product{
+		ID:          "test-err",
+		URL:         mainSrv.URL + "/data/LDEM_TEST.TIF",
+		ErrURL:      errSrv.URL + "/ERR.tif",
+		Assumptions: lolaAssumptions(),
+	}, fixed, map[string]any{})
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	prov := sub.Config["subset_provenance"].(map[string]any)
+	if prov["vertical_uncertainty_m"] != 2.5 {
+		t.Fatalf("vertical_uncertainty_m not propagated: %v", prov)
+	}
+	if prov["vertical_uncertainty_certified"] != true {
+		t.Fatalf("vertical_uncertainty_certified not propagated: %v", prov)
+	}
+	if sub.Config["vertical_uncertainty_m"] != 2.5 || sub.Config["vertical_uncertainty_certified"] != true {
+		t.Fatalf("vertical uncertainty not in config: %v", sub.Config)
+	}
+}

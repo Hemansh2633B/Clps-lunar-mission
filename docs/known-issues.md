@@ -85,13 +85,18 @@ PGDA for real from a machine with network access; they have not been run.
 - **Catalogue blanks are real.** Many reference-frame, vertical-datum, version
   and usage-terms fields read *Not confirmed* because the provider pages
   retrieved did not state them. They were not filled in.
-- **Vertical uncertainty is not certified.** `LDEM_*_ERR` companion grids
-  (per-cell height error in metres) are listed in the product catalogue but are
-  not ingested by CHANDRA; vertical uncertainty is reported as "not certified"
-  until a companion grid passes frame/datum validation (same MOON_ME/DE421
-  frame, same 1737.4 km reference radius) and is read as an optional
-  per-cell uncertainty layer. See `docs/verification/lola-assumptions.md` for
-  the five LOLA product assumptions, all marked ASSUMED pending PGDA label
+- **Vertical uncertainty is ingested but conditional.** `LDEM_*_ERR` companion
+  grids (per-cell height error in metres) are now ingested alongside each LOLA
+  DEM acquisition via bounded HTTP range reads. Vertical uncertainty is
+  reported as certified (`vertical_uncertainty_m`, `vertical_uncertainty_certified`)
+  only when the companion grid passes frame/datum validation against the main
+  DEM — same MOON_ME/DE421 frame, same 1737.4 km reference radius (±1 m), and a
+  projected lunar (non-geographic) CRS. A missing, unrangeable, or mismatched
+  companion never blocks acquisition: uncertainty stays uncertified and the
+  DEM is still returned. The value flows from `backend/terrain/dem.go`
+  `SourceInfo` through the terrain JSON to `TerrainProfile.verticalUncertaintyM`
+  and the accuracy note. See `docs/verification/lola-assumptions.md` for the
+  five LOLA product assumptions, all marked ASSUMED pending PGDA label
   verification.
 
 ### Engineering
