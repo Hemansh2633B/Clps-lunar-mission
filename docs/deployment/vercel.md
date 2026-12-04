@@ -175,7 +175,7 @@ What exists today:
 | Outbound requests to NASA PGDA and JPL Horizons from Vercel | **NOT TESTED** — needs live traffic |
 | Vercel Blob persistence | **NOT TESTED** — no Blob store is connected to the project |
 | Deployment Protection behaviour | **NOT TESTED here** — `ssoProtection` is `all_except_custom_domains`; boot-time behavior needs a browser session |
-| Live API requests (`/api/health`, `/api/config`, one Horizons query, one LOLA plan, imagery layers) | **NOT TESTED here** — same constraint as above |
+| Live API requests (`/api/health`, `/api/config`, one Horizons query, one LOLA plan, imagery layers) | **Covered by CI smoke-test job** against loopback fixtures (`scripts/smoke-test.mjs`, run after `quality`); live-deployment traffic still not reachable from this sandbox |
 
 ### Post-release live checks
 

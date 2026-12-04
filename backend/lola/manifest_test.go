@@ -69,6 +69,51 @@ func TestParseConfiguredProductsRejectsUntrustedOrIncompleteProducts(t *testing.
 	}
 }
 
+func TestParseConfiguredProductsAcceptsNorthPolarExample(t *testing.T) {
+	products, err := ParseConfiguredProducts(encodedManifest(t, northPoleEntry()))
+	if err != nil {
+		t.Fatalf("north-pole operator-manifest entry was rejected: %v", err)
+	}
+	if len(products) != 1 {
+		t.Fatalf("expected 1 product, got %d", len(products))
+	}
+	p := products[0]
+	if p.ID != "lola-ldem-80n-20mpp-adj" {
+		t.Fatalf("unexpected product id: %q", p.ID)
+	}
+	if !p.Configured {
+		t.Fatal("operator-manifest product should be marked Configured")
+	}
+	if p.NominalResolutionM != 20 {
+		t.Fatalf("unexpected nominal resolution: %v", p.NominalResolutionM)
+	}
+	if !AllowedURL(p.URL, false) {
+		t.Fatal("north-pole PGDA product host should be allowlisted")
+	}
+	if !strings.Contains(p.URL, "pgda.gsfc.nasa.gov") {
+		t.Fatalf("expected pgda.gsfc.nasa.gov host, got %q", p.URL)
+	}
+}
+
+func northPoleEntry() map[string]any {
+	return map[string]any{
+		"id":                   "lola-ldem-80n-20mpp-adj",
+		"url":                  "https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_80N_20MPP_ADJ.TIF",
+		"product_page":         "https://pgda.gsfc.nasa.gov/products/90",
+		"provider":             "NASA LOLA · PDS Geosciences Node / PGDA",
+		"coverage_note":        "North-polar LOLA mosaic; exact footprint is determined from the source GeoTIFF georeferencing.",
+		"nominal_resolution_m": 20,
+		"range_access":         true,
+		"assumptions": map[string]any{
+			"vertical_unit":                "m",
+			"value_kind":                   "elevation",
+			"elevation_reference":          "LOLA surface height relative to the 1737.4 km reference sphere; verify against the product label before mission use",
+			"elevation_reference_radius_m": 1737400.0,
+			"lunar_reference_frame":        "MOON_ME (JPL DE421)",
+		},
+	}
+}
+
 func TestParseConfiguredProductsRejectsDuplicateAndTrailingJSON(t *testing.T) {
 	m := manifestEntry()
 	if _, err := ParseConfiguredProducts(encodedManifest(t, m, m)); err == nil || !strings.Contains(err.Error(), "duplicate") {

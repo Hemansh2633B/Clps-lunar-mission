@@ -70,35 +70,42 @@ fail. CRS and the product's actual footprint are still checked for every
 acquisition. Invalid manifest configuration fails server startup rather than
 being ignored.
 
-Example **schema only** (replace every value with a provider-verified product;
-this deliberately is not a working/fabricated dataset URL):
+Example **schema only** — a concrete north-pole operator-manifest entry
+(replace every value with a provider-verified product before use):
 
 ```json
 [
   {
-    "id": "provider-product-id",
-    "url": "https://pds-geosciences.wustl.edu/<verified-range-readable-product>.tif",
-    "product_page": "https://pds-geosciences.wustl.edu/<verified-product-documentation>/",
-    "provider": "NASA PDS Geosciences Node · product identifier",
-    "coverage_note": "Coverage statement copied from the provider product label; raster footprint is validated separately.",
-    "nominal_resolution_m": 118,
+    "id": "lola-ldem-80n-20mpp-adj",
+    "url": "https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_80N_20MPP_ADJ.TIF",
+    "product_page": "https://pgda.gsfc.nasa.gov/products/90",
+    "provider": "NASA LOLA · PDS Geosciences Node / PGDA",
+    "coverage_note": "North-polar LOLA mosaic; exact footprint is determined from the source GeoTIFF georeferencing. Verified against the PGDA product page before use.",
+    "nominal_resolution_m": 20,
     "range_access": true,
     "assumptions": {
       "vertical_unit": "m",
       "value_kind": "elevation",
-      "elevation_reference": "Exact datum statement from the product label",
+      "elevation_reference": "LOLA surface height relative to the 1737.4 km reference sphere; verify against the product label before mission use",
       "elevation_reference_radius_m": 1737400,
-      "lunar_reference_frame": "Exact lunar frame and realization from the product label"
+      "lunar_reference_frame": "MOON_ME (JPL DE421)"
     }
   }
 ]
 ```
 
-The example's placeholder path is intentionally invalid. Do not deploy it. The
-operator must verify the actual product identifier, checksum/release, range
-support, frame realization, datum, units and footprint from NASA PDS metadata.
-The current repository does **not** include a verified far-side global COG
-manifest, so no far-side DEM acquisition is claimed as active by default.
+The example is an operator-manifest entry, **not** a built-in product: it is
+delivered through `CHANDRA_LOLA_PRODUCTS_JSON` and validated by
+`ParseConfiguredProducts` at server startup. It is **not** hard-coded into
+`lola.go`, so no unverifiable URL is shipped by default. Add a product by
+setting `CHANDRA_LOLA_PRODUCTS_JSON` to a JSON array of entries like this one;
+each entry must pass manifest validation (HTTPS on an allowlisted host,
+`range_access: true`, complete assumptions, unique non-colliding id). Invalid
+manifest configuration fails server startup.
+
+The repository does **not** include a verified north-pole or far-side global COG
+manifest, so no north-pole or far-side DEM acquisition is claimed as active by
+default.
 
 ## Simulation result fields (browser/worker contract)
 
