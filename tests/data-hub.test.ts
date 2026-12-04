@@ -282,8 +282,8 @@ describe('report schema 2.1.0 is an additive extension of 2.0.0', () => {
       else if (type === 'nullable') expect(v === null || typeof v === 'object', key).toBe(true);
       else expect(typeof v, key).toBe(type);
     }
-    // The only new top-level key.
-    expect(Object.keys(r).filter((k) => !(k in V2_0_0))).toEqual(['dataProvenance']);
+    // The new top-level keys added by schema 2.1.0: dataProvenance and limitations.
+    expect(Object.keys(r).filter((k) => !(k in V2_0_0))).toEqual(['dataProvenance', 'limitations']);
     expect(r.dataProvenance.catalogue.schemaVersion).toBe(CATALOGUE.schema_version);
     expect(r.dataProvenance.ephemerisEngine.catalogueId).toBe('astronomy-engine');
     expect(r.dataProvenance.ephemerisVerification.catalogueId).toBe('jpl-horizons');

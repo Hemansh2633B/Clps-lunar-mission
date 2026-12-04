@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"chandra/backend/geotiff"
+	"chandra/backend/lunarcrs"
 	"chandra/backend/terrain"
 )
 
@@ -384,5 +385,113 @@ func TestTransportErrorsAreNotLeaked(t *testing.T) {
 	}
 	if msg != "NASA DEM server is unreachable (network error). Nothing was downloaded." {
 		t.Fatalf("unexpected message: %s", msg)
+	}
+}
+
+// syntheticLolaGeoTiff builds a small south-polar stereographic GeoTIFF whose
+// CRS and geotransform match the given reference radius and pixel scale. The
+// raster is never read for pixels; only its georeferencing metadata matters.
+func syntheticLolaGeoTiff(t *testing.T, radiusM, scaleM float64) []byte {
+	t.Helper()
+	crs := lunarcrs.Sphere(lunarcrs.PolarStereographic, radiusM, -90, 0, -90)
+	data := make([]float64, 32*32)
+	for i := range data {
+		data[i] = -387.0
+	}
+	var buf bytes.Buffer
+	if err := geotiff.Write(&buf, geotiff.WriteOptions{
+		Width: 32, Height: 32, BitsPerSample: 32, SampleFormat: geotiff.SampleFloat,
+		Data:         data,
+		Geotransform: [6]float64{-304000, scaleM, 0, 304000, 0, -scaleM},
+		GeoKeys:      crs.GeoKeys(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func inspectSynthetic(t *testing.T, radiusM, scaleM float64) *terrain.DEM {
+	t.Helper()
+	f, err := geotiff.Open(bytes.NewReader(syntheticLolaGeoTiff(t, radiusM, scaleM)), -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := terrain.Inspect(f, map[string]any{
+		"vertical_unit": "m", "value_kind": "elevation",
+		"elevation_reference":          "LOLA surface height relative to the 1737.4 km reference sphere",
+		"elevation_reference_radius_m": radiusM,
+		"lunar_reference_frame":        "MOON_ME (JPL DE421)",
+	}, "synthetic.tif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func lolaAssumptions() map[string]any {
+	return map[string]any{
+		"vertical_unit": "m", "value_kind": "elevation",
+		"elevation_reference":          "LOLA surface height relative to the 1737.4 km reference sphere",
+		"elevation_reference_radius_m": 1_737_400.0,
+		"lunar_reference_frame":        "MOON_ME (JPL DE421)",
+	}
+}
+
+func checkByField(t *testing.T, checks []AssumptionCheck) map[string]AssumptionCheck {
+	t.Helper()
+	out := map[string]AssumptionCheck{}
+	for _, c := range checks {
+		out[c.Field] = c
+	}
+	return out
+}
+
+func TestValidateAssumptionsConfirmsMatchingMetadata(t *testing.T) {
+	d := inspectSynthetic(t, 1_737_400.0, 20)
+	defer d.Close()
+	p := Product{NominalResolutionM: 20, Assumptions: lolaAssumptions()}
+	checks := ValidateAssumptions(p, d)
+	byField := checkByField(t, checks)
+
+	// Config-supplied fields are not raster-verifiable; they stay assumptions.
+	for _, field := range []string{"vertical_unit", "value_kind", "elevation_reference", "lunar_reference_frame"} {
+		c, ok := byField[field]
+		if !ok {
+			t.Fatalf("missing assumption check for %s", field)
+		}
+		if c.Confirmed {
+			t.Fatalf("%s should not be confirmed from the raster alone: %+v", field, c)
+		}
+	}
+
+	// Raster-verifiable checks confirm when the metadata matches.
+	if c, ok := byField["elevation_reference_radius_m"]; !ok || !c.Confirmed {
+		t.Fatalf("reference radius should confirm, got %+v", byField["elevation_reference_radius_m"])
+	}
+	if c, ok := byField["nominal_resolution_m"]; !ok || !c.Confirmed {
+		t.Fatalf("nominal resolution should confirm, got %+v", byField["nominal_resolution_m"])
+	}
+	if c, ok := byField["crs_lunar_projected"]; !ok || !c.Confirmed {
+		t.Fatalf("lunar projected CRS should confirm, got %+v", byField["crs_lunar_projected"])
+	}
+}
+
+func TestValidateAssumptionsFlagsMismatch(t *testing.T) {
+	// Wrong reference radius: assumed 1 737 400 m, raster declares 1 737 000 m.
+	d := inspectSynthetic(t, 1_737_000.0, 20)
+	defer d.Close()
+	p := Product{NominalResolutionM: 20, Assumptions: lolaAssumptions()}
+	byField := checkByField(t, ValidateAssumptions(p, d))
+	if c := byField["elevation_reference_radius_m"]; c.Confirmed {
+		t.Fatalf("reference radius mismatch should not confirm, got %+v", c)
+	}
+
+	// Wrong nominal resolution: assumed 20 m, raster has 40 m pixels.
+	d = inspectSynthetic(t, 1_737_400.0, 40)
+	defer d.Close()
+	p = Product{NominalResolutionM: 20, Assumptions: lolaAssumptions()}
+	byField = checkByField(t, ValidateAssumptions(p, d))
+	if c := byField["nominal_resolution_m"]; c.Confirmed {
+		t.Fatalf("nominal resolution mismatch should not confirm, got %+v", c)
 	}
 }

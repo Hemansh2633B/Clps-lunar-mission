@@ -71,10 +71,13 @@ var examples = []map[string]any{
 }
 
 type server struct {
-	o       Options
-	sem     chan struct{}
-	mu      sync.Mutex
-	windows map[string]*rateWindow
+	o              Options
+	sem            chan struct{}
+	mu             sync.Mutex
+	windows        map[string]*rateWindow
+	acquisitions   map[string]*acquisitionState
+	acquisitionMu  sync.Mutex
+	acquisitionSeq int64
 }
 
 type rateWindow struct {
@@ -82,10 +85,35 @@ type rateWindow struct {
 	count int
 }
 
+// acquisitionState tracks one in-flight or recently completed acquisition so the
+// frontend can poll for download progress and receive the final result.
+type acquisitionState struct {
+	mu       sync.Mutex
+	status   string // "running", "done", "error"
+	result   any    // AcquireResponse when status == "done"
+	err      error  // when status == "error"
+	progress *acquireProgress
+	done     chan struct{}
+	cancel   context.CancelFunc // cancels the background acquisition when the client disconnects
+}
+
+type acquireProgress struct {
+	Fetched int64 `json:"fetched"`
+	Budget  int64 `json:"budget"`
+}
+
 type httpError struct {
 	status  int
 	message string
 	code    string
+}
+
+// statusResponse carries a body plus an explicit HTTP status code, used by
+// handlers that need to return something other than 200 OK (e.g. 202 Accepted
+// for an asynchronous acquisition start).
+type statusResponse struct {
+	Body   any
+	Status int
 }
 
 func (e *httpError) Error() string { return e.message }
@@ -125,29 +153,33 @@ func New(o Options) http.Handler {
 	if o.Deployment == "" {
 		o.Deployment = "local"
 	}
-	return &server{o: o, sem: make(chan struct{}, 4), windows: map[string]*rateWindow{}}
+	return &server{o: o, sem: make(chan struct{}, 4), windows: map[string]*rateWindow{},
+		acquisitions: map[string]*acquisitionState{}}
 }
 
 type route struct {
-	method  string
-	handler func(*server, *http.Request) (any, error)
-	limit   int           // requests per minute per client (0 = unlimited)
-	heavy   bool          // bounded by the concurrency semaphore
-	timeout time.Duration // execution limit
-	cache   string        // Cache-Control
+	method        string
+	handler       func(*server, *http.Request) (any, error)
+	streamHandler func(*server, http.ResponseWriter, *http.Request) error
+	limit         int           // requests per minute per client (0 = unlimited)
+	heavy         bool          // bounded by the concurrency semaphore
+	timeout       time.Duration // execution limit
+	cache         string        // Cache-Control
+	stream        bool          // true for SSE handlers that write directly to the ResponseWriter
 }
 
 var routes = map[string]route{
-	"/api/health":           {method: "GET", handler: (*server).health, cache: "no-store"},
-	"/api/examples":         {method: "GET", handler: (*server).examples, cache: "public, max-age=300"},
-	"/api/config":           {method: "GET", handler: (*server).config, cache: "no-store"},
-	"/api/terrain":          {method: "POST", handler: (*server).terrain, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
-	"/api/horizon":          {method: "POST", handler: (*server).horizon, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
-	"/api/sources":          {method: "GET", handler: (*server).sources, cache: "public, max-age=300"},
-	"/api/datasets":         {method: "GET", handler: (*server).datasets, cache: "no-store"},
-	"/api/terrain/metadata": {method: "GET", handler: (*server).metadata, limit: 120, cache: "no-store"},
-	"/api/terrain/acquire":  {method: "POST", handler: (*server).acquire, limit: 12, heavy: true, timeout: 55 * time.Second, cache: "no-store"},
-	"/api/ephemeris/verify": {method: "POST", handler: (*server).verify, limit: 20, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/health":                 {method: "GET", handler: (*server).health, cache: "no-store"},
+	"/api/examples":               {method: "GET", handler: (*server).examples, cache: "public, max-age=300"},
+	"/api/config":                 {method: "GET", handler: (*server).config, cache: "no-store"},
+	"/api/terrain":                {method: "POST", handler: (*server).terrain, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/horizon":                {method: "POST", handler: (*server).horizon, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/sources":                {method: "GET", handler: (*server).sources, cache: "public, max-age=300"},
+	"/api/datasets":               {method: "GET", handler: (*server).datasets, cache: "no-store"},
+	"/api/terrain/metadata":       {method: "GET", handler: (*server).metadata, limit: 120, cache: "no-store"},
+	"/api/terrain/acquire":        {method: "POST", handler: (*server).acquire, limit: 12, heavy: true, timeout: 55 * time.Second, cache: "no-store"},
+	"/api/terrain/acquire/events": {method: "GET", streamHandler: (*server).acquireEvents, limit: 30, stream: true, cache: "no-store"},
+	"/api/ephemeris/verify":       {method: "POST", handler: (*server).verify, limit: 20, timeout: 50 * time.Second, cache: "no-store"},
 }
 
 func (s *server) writeJSON(w http.ResponseWriter, status int, body any) {
@@ -212,6 +244,13 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusMethodNotAllowed, "Method not allowed for this endpoint.")
 		return
 	}
+	if rt.stream {
+		if err := rt.streamHandler(s, w, r); err != nil {
+			s.o.Logger.Printf("stream handler error on %s: %v", path, err)
+			s.fail(w, http.StatusInternalServerError, "Stream error.")
+		}
+		return
+	}
 	if rt.limit > 0 && s.o.RateLimit {
 		if wait := s.throttle(s.clientKey(r)+" "+path, rt.limit); wait > 0 {
 			w.Header().Set("Retry-After", fmt.Sprint(int(wait.Seconds())+1))
@@ -258,8 +297,13 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	status := http.StatusOK
+	if sr, ok := body.(*statusResponse); ok {
+		status = sr.Status
+		body = sr.Body
+	}
 	w.Header().Set("Cache-Control", rt.cache)
-	s.writeJSON(w, http.StatusOK, body)
+	s.writeJSON(w, status, body)
 }
 
 // clientKey identifies the caller for rate limiting. X-Forwarded-For is only
@@ -582,32 +626,198 @@ func (s *server) acquire(r *http.Request) (any, error) {
 		return nil, terrain.Errorf("Unknown product_id. Choose one listed by GET /api/datasets.")
 	}
 	dryRun, _ := body["dry_run"].(bool)
-	sub, err := lola.Acquire(r.Context(), opts, body["latitude"], body["longitude"], body["radius_km"], dryRun)
+	lat, _, _, _, err := terrain.ValidateLocation(body["latitude"], body["longitude"], body["radius_km"], "medium")
 	if err != nil {
-		if r.Context().Err() != nil {
-			return nil, terrain.Errorf("DEM acquisition timed out; choose a smaller radius or retry.")
-		}
 		return nil, err
 	}
-	product := map[string]string{
-		"id": opts.Product.ID, "url": opts.Product.URL, "product_page": opts.Product.ProductPage,
-		"nominal_resolution_m": strconv.FormatFloat(opts.Product.NominalResolutionM, 'f', -1, 64),
-		"coverage_note":        opts.Product.CoverageNote, "provider": opts.Product.Provider,
-	}
+	_ = lat
+
+	// Dry runs are fast and side-effect free: run synchronously and return the plan.
 	if dryRun {
+		sub, err := lola.Acquire(r.Context(), opts, body["latitude"], body["longitude"], body["radius_km"], true)
+		if err != nil {
+			return nil, err
+		}
+		product := map[string]string{
+			"id": opts.Product.ID, "url": opts.Product.URL, "product_page": opts.Product.ProductPage,
+			"nominal_resolution_m": strconv.FormatFloat(opts.Product.NominalResolutionM, 'f', -1, 64),
+			"coverage_note":        opts.Product.CoverageNote, "provider": opts.Product.Provider,
+		}
 		return map[string]any{"dry_run": true, "plan": sub.Plan, "product": product}, nil
 	}
-	id := opts.Product.ID + "-" + sub.SHA256[:12]
-	cfg, _ := json.MarshalIndent(sub.Config, "", "  ")
-	if err := s.o.Store.Put(r.Context(), "datasets/"+id+".tif", sub.TIFF); err != nil {
-		return nil, fmt.Errorf("dataset store: %w", err)
+
+	// Full acquisition runs asynchronously so the frontend can observe download
+	// progress via the SSE events endpoint and cancel by dropping the connection.
+	id := s.nextAcquisitionID()
+	state := &acquisitionState{status: "running", done: make(chan struct{})}
+	// Use an independent context (not tied to the POST request) so the acquisition
+	// survives the POST handler returning. The SSE handler cancels it if the
+	// client disconnects.
+	ctx, cancel := context.WithCancel(context.Background())
+	state.cancel = cancel
+	s.acquisitionMu.Lock()
+	s.acquisitions[id] = state
+	s.acquisitionMu.Unlock()
+	s.cleanupOldAcquisitions()
+
+	go func() {
+		defer cancel()
+		defer close(state.done)
+		opts.OnProgress = func(fetched int64, budget int64) {
+			state.mu.Lock()
+			state.progress = &acquireProgress{Fetched: fetched, Budget: budget}
+			state.mu.Unlock()
+		}
+		sub, err := lola.Acquire(ctx, opts, body["latitude"], body["longitude"], body["radius_km"], false)
+		state.mu.Lock()
+		if err != nil {
+			if ctx.Err() != nil {
+				state.err = terrain.Errorf("DEM acquisition timed out; choose a smaller radius or retry.")
+			} else {
+				state.err = err
+			}
+			state.status = "error"
+			state.mu.Unlock()
+			return
+		}
+		product := map[string]string{
+			"id": opts.Product.ID, "url": opts.Product.URL, "product_page": opts.Product.ProductPage,
+			"nominal_resolution_m": strconv.FormatFloat(opts.Product.NominalResolutionM, 'f', -1, 64),
+			"coverage_note":        opts.Product.CoverageNote, "provider": opts.Product.Provider,
+		}
+		// Persist to the store before publishing the result.
+		if perr := s.o.Store.Put(ctx, "datasets/"+id+".tif", sub.TIFF); perr != nil {
+			state.err = fmt.Errorf("dataset store: %w", perr)
+			state.status = "error"
+			state.mu.Unlock()
+			return
+		}
+		cfg, _ := json.MarshalIndent(sub.Config, "", "  ")
+		if perr := s.o.Store.Put(ctx, "datasets/"+id+".json", cfg); perr != nil {
+			s.o.Store.Delete(ctx, "datasets/"+id+".tif") // never leave a raster without its provenance
+			state.err = fmt.Errorf("dataset store: %w", perr)
+			state.status = "error"
+			state.mu.Unlock()
+			return
+		}
+		// The store write is durable now: describe() can read it back.
+		entry := s.describe(id, "acquired")
+		state.result = map[string]any{"dry_run": false, "dataset": entry, "plan": sub.Plan, "product": product, "sha256": sub.SHA256,
+			"bytes": len(sub.TIFF), "config": sub.Config, "storage": map[string]any{"kind": s.o.Store.Kind(), "persistent": s.o.Store.Persistent()}}
+		state.status = "done"
+		state.mu.Unlock()
+	}()
+
+	return &statusResponse{Body: map[string]any{"acquisition_id": id, "status": "started"}, Status: http.StatusAccepted}, nil
+}
+
+// nextAcquisitionID returns a monotonically increasing acquisition identifier.
+func (s *server) nextAcquisitionID() string {
+	s.acquisitionMu.Lock()
+	defer s.acquisitionMu.Unlock()
+	s.acquisitionSeq++
+	return fmt.Sprintf("acq-%d", s.acquisitionSeq)
+}
+
+// cleanupOldAcquisitions removes acquisitions older than 10 minutes once the
+// table exceeds 128 entries, so long-running servers don't leak memory.
+func (s *server) cleanupOldAcquisitions() {
+	s.acquisitionMu.Lock()
+	defer s.acquisitionMu.Unlock()
+	if len(s.acquisitions) < 128 {
+		return
 	}
-	if err := s.o.Store.Put(r.Context(), "datasets/"+id+".json", cfg); err != nil {
-		s.o.Store.Delete(r.Context(), "datasets/"+id+".tif") // never leave a raster without its provenance
-		return nil, fmt.Errorf("dataset store: %w", err)
+	cutoff := s.o.Now().Add(-10 * time.Minute)
+	for id, st := range s.acquisitions {
+		st.mu.Lock()
+		done := st.status != "running"
+		st.mu.Unlock()
+		if done {
+			delete(s.acquisitions, id)
+			continue
+		}
+		// Running acquisitions are kept regardless of age.
+		_ = cutoff
 	}
-	return map[string]any{"dry_run": false, "dataset": s.describe(id, "acquired"), "plan": sub.Plan, "product": product, "sha256": sub.SHA256,
-		"bytes": len(sub.TIFF), "config": sub.Config, "storage": map[string]any{"kind": s.o.Store.Kind(), "persistent": s.o.Store.Persistent()}}, nil
+}
+
+// acquireEvents streams download progress and the final result for an
+// in-flight acquisition as server-sent events. The client connects with
+// ?id=<acquisition_id> and receives progress events until the acquisition
+// completes or fails, then a final result or error event.
+func (s *server) acquireEvents(w http.ResponseWriter, r *http.Request) error {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		return &httpError{status: http.StatusBadRequest, message: "Missing id parameter."}
+	}
+	s.acquisitionMu.Lock()
+	state, ok := s.acquisitions[id]
+	s.acquisitionMu.Unlock()
+	if !ok {
+		return &httpError{status: http.StatusNotFound, message: "Unknown acquisition id."}
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		return &httpError{status: http.StatusInternalServerError, message: "Streaming not supported."}
+	}
+
+	sendEvent := func(event, data string) {
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data)
+		flusher.Flush()
+	}
+
+	// Send an initial connected event so the client knows the stream is open.
+	sendEvent("hello", `{"id":"`+id+`"}`)
+
+	// Poll for progress until the acquisition completes or the client disconnects.
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	var lastFetched int64
+	for {
+		select {
+		case <-r.Context().Done():
+			// Client disconnected: cancel the background acquisition.
+			state.mu.Lock()
+			if state.cancel != nil {
+				state.cancel()
+			}
+			state.mu.Unlock()
+			sendEvent("closed", `{"status":"cancelled"}`)
+			return nil
+		case <-ticker.C:
+			state.mu.Lock()
+			status := state.status
+			progress := state.progress
+			result := state.result
+			err := state.err
+			state.mu.Unlock()
+			if progress != nil && progress.Fetched != lastFetched {
+				lastFetched = progress.Fetched
+				payload := fmt.Sprintf(`{"fetched":%d,"budget":%d}`, progress.Fetched, progress.Budget)
+				sendEvent("progress", payload)
+			}
+			if status == "done" {
+				b, _ := json.Marshal(result)
+				sendEvent("result", string(b))
+				return nil
+			}
+			if status == "error" {
+				msg := ""
+				if err != nil {
+					msg = err.Error()
+				}
+				b, _ := json.Marshal(map[string]string{"error": msg})
+				sendEvent("error", string(b))
+				return nil
+			}
+		}
+	}
 }
 
 // ---------------------------------------------------------------- Horizons

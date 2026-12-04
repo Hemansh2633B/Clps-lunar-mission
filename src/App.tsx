@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { GraduationCap, BookOpen, ListChecks } from 'lucide-react';
+import { GraduationCap, BookOpen, ListChecks, AlertTriangle } from 'lucide-react';
 import type { AppMode, GuidedScenario, LandingSite, MissionConfig, Scenario, SimulationResult } from './types/mission';
 import { LANDING_SITES, makeCustomSite } from './data/landingSites';
 import { DEFAULT_CONFIG, analysisWindow, evaluateAt } from './engine/simulation';
@@ -107,6 +107,14 @@ export default function App() {
   // window analysis — scrubbing to an unvalidated epoch must not surface Sunlit/DTE
   // claims against an untrusted mask (ephemeris positions remain valid).
   const instantBlocked = useMemo(() => !assessTerrainEligibility(site, timeMs, timeMs).demoEligible, [site, timeMs]);
+  // Mission-window epoch gate: when the whole mission interval lies outside the
+  // SPICE-validated frame-correction range (2020–2035) and the terrain needs a
+  // ME/PA→IAU correction, surface a persistent visible notice (not merely a
+  // blocked status) so the user never reads quantitative claims from it.
+  const missionEpochNotice = useMemo(() => {
+    const a = assessTerrainEligibility(site, win.startMs, win.endMs);
+    return a.status === 'FRAME_MODEL_OUTSIDE_VALIDATED_RANGE' ? a : null;
+  }, [site, win.startMs, win.endMs]);
   const analysisConfig = useMemo(() => ({ ...config, stepMinutes: Math.max(config.stepMinutes, viewDays >= 90 ? 30 : 15) }), [config, viewDays]);
   const activeSim = useSimulation(site, win.startMs, win.endMs, analysisConfig);
   const missionSim = useSimulation(site, win.missionStart, win.missionEnd, config);
@@ -592,6 +600,19 @@ export default function App() {
         <span>LOS · geometric center-of-disk, no refraction, not an RF link budget</span>
         <span>{activeSim.loading ? 'computing…' : activeSim.error ? 'simulation error' : activeSim.data ? `${activeSim.data.sampling.sampleCount.toLocaleString()} samples · eff ${activeSim.data.sampling.effectiveStepMinutes.toFixed(1)} min · ${activeSim.data.computeMs.toFixed(0)} ms` : 'idle'}</span>
       </footer>
+
+      {/* Persistent, visible notice when the mission interval falls outside the
+       * SPICE-validated frame-correction epoch (2020–2035). Surfaced here so the
+       * user sees the reason even if they do not open a panel. */}
+      {missionEpochNotice && (
+        <div role="alert" aria-live="polite" aria-atomic="true" style={{ position: 'fixed', bottom: 102, left: '50%', transform: 'translateX(-50%)', maxWidth: 'min(640px, calc(100vw - 24px))', background: '#f8e3df', border: '1px solid var(--blocked)', borderRadius: 8, padding: '10px 14px', fontSize: 12, zIndex: 90, boxShadow: '4px 4px 0 rgba(28,36,48,.2)', color: '#8f2b23', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+            <AlertTriangle size={14} style={{ flexShrink: 0 }} /> Mission outside validated frame epoch — quantitative visibility blocked
+          </div>
+          <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5 }}>{missionEpochNotice.reason}</p>
+          <p style={{ margin: 0, fontSize: 10.5, color: '#a05248', lineHeight: 1.5 }}><strong>Validated range:</strong> 2020-01-01 … 2035-12-31 (UTC). <strong>Resolution:</strong> {missionEpochNotice.resolution}</p>
+        </div>
+      )}
 
       {customOpen && <CustomSiteModal onClose={() => setCustomOpen(false)} onCreate={createCustom} />}
       {settingsOpen && <SettingsModal config={config} onChange={setConfig} onClose={() => setSettingsOpen(false)} />}

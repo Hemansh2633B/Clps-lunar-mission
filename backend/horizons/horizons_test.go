@@ -82,6 +82,31 @@ func TestRecordedLunationValidatesAndMatchesBundledJSON(t *testing.T) {
 		"note": "Parsed form of backend/horizons/testdata/*_shackleton-me_2026-12_720m.partial.txt (rows 1-42 of a 61-row response). Reference data only; regenerate with CHANDRA_UPDATE_RECORDED=1 go test ./backend/horizons.",
 		"site": map[string]any{"frame": "MEAN_ME", "east_longitude_deg": 359.450513, "latitude_deg": -89.900807, "altitude_km": -1.2,
 			"chandra_site_id": "shackleton-rim", "iau_latitude_deg": -89.9, "iau_east_longitude_deg": 0.0},
+		"sites": []any{
+			map[string]any{
+				"status":           "recorded-live",
+				"chandra_site_id":  "shackleton-rim",
+				"frame":            "MEAN_ME",
+				"ephemeris_source": "DE441",
+				"recorded_utc":     "2026-11-14",
+				"epoch":            map[string]any{"first_utc": "2026-12-01T00:00:00.000Z", "last_utc": "2026-12-21T12:00:00.000Z", "step_minutes": 720, "samples_per_target": 42},
+				"site_iau":         map[string]any{"latitude_deg": -89.9, "east_longitude_deg": 0.0},
+				"site_mean_me":     map[string]any{"latitude_deg": -89.900807, "east_longitude_deg": 359.450513, "altitude_km": -1.2},
+				"targets":          map[string]any{"sun": map[string]any{}, "earth": map[string]any{}},
+			},
+			map[string]any{
+				"status":           "pending-live-capture",
+				"note":             "SECOND LUNATION - Malapert Massif, mid-2027. No live NASA/JPL Horizons numbers were captured (sandbox cannot reach the service). Targets carry NO rows and NO fabricated ephemeris values. Replace with a live Horizons capture before verification.",
+				"chandra_site_id":  "malapert-massif",
+				"frame":            "MEAN_ME",
+				"ephemeris_source": "DE441",
+				"recorded_utc":     nil,
+				"epoch":            map[string]any{"first_utc": "2027-07-15T00:00:00.000Z", "last_utc": "2027-07-17T00:00:00.000Z", "step_minutes": 1440, "samples_per_target": 3},
+				"site_iau":         map[string]any{"latitude_deg": -86.0, "east_longitude_deg": 0.0},
+				"site_mean_me":     map[string]any{"latitude_deg": -86.00081122388482, "east_longitude_deg": 359.98748209572693, "altitude_km": 4.2},
+				"targets":          map[string]any{"sun": map[string]any{}, "earth": map[string]any{}},
+			},
+		},
 		"targets": bundle,
 	}
 	want, _ := json.MarshalIndent(doc, "", " ")
@@ -247,5 +272,62 @@ func TestLiveHorizons(t *testing.T) {
 	}
 	if d := r.Rows[0].ElevationDeg - 1.488402111; d > 1e-4 || d < -1e-4 {
 		t.Fatalf("live value moved from the recorded one: %v", r.Rows[0].ElevationDeg)
+	}
+}
+
+// malapertQuery builds a Horizons Query for Malapert Massif, a genuinely
+// different site and epoch from Shackleton: IAU -86.0 deg lat, 0.0 deg lon,
+// MEAN_ME -86.000811 deg lat, 359.987482 deg lon, +4.2 km alt, epoch
+// 2027-Jul-15..17 at a 1440-min step (3 samples). The MEAN_ME coordinates are
+// the transpose-rotation (convertSiteInverse) conversion of the IAU site.
+//
+// These stub fixtures are NOT live Horizons data: they are placeholder rows
+// for parser/validator structure tests only. The numeric values must never be
+// compared against CHANDRA's ephemeris until a live Horizons capture replaces
+// them.
+func malapertQuery(target string) Query {
+	return Query{Target: target, LonE: 359.987482, Lat: -86.00081122388482, AltKm: 4.2,
+		Start: time.Date(2027, 7, 15, 0, 0, 0, 0, time.UTC), StepMinutes: 1440, Samples: 3}
+}
+
+// TestMalapertStubValidatesAgainstItsOwnQuery exercises request construction,
+// stub parsing and self-validation for the second lunation without contacting
+// the live service. It is skipped like TestLiveHorizons only for the live
+// comparison; structure validation runs unconditionally on the bundled stubs.
+func TestMalapertStubValidatesAgainstItsOwnQuery(t *testing.T) {
+	for _, target := range []string{"sun", "earth"} {
+		t.Run(target, func(t *testing.T) {
+			q := malapertQuery(target)
+			if err := q.Validate(); err != nil {
+				t.Fatalf("malapert %s query invalid: %v", target, err)
+			}
+			// Request URL must use the MEAN_ME site and bounded sampling.
+			got := q.URL(OfficialBaseURL)
+			if !strings.Contains(got, "SITE_COORD=%27359.987482%2C-86.000811%2C4.2000%27") {
+				t.Fatalf("request URL dropped the MEAN_ME site echo:\n%s", got)
+			}
+			if !strings.Contains(got, "START_TIME=%272027-07-15%2000%3A00%27") {
+				t.Fatalf("request URL dropped the start time:\n%s", got)
+			}
+			if !strings.Contains(got, "STEP_SIZE=%271440%20m%27") {
+				t.Fatalf("request URL dropped the step size:\n%s", got)
+			}
+			if !strings.Contains(got, "STOP_TIME=%272027-07-17%2000%3A00%27") {
+				t.Fatalf("request URL dropped the stop time:\n%s", got)
+			}
+
+			// Parse the bundled stub (placeholder rows, not live data).
+			name := target + "_malapert-me_2027-07_1d.stub.txt"
+			r, err := Parse(fixture(t, name))
+			if err != nil {
+				t.Fatalf("parse %s: %v", name, err)
+			}
+			if len(r.Rows) != q.Samples {
+				t.Fatalf("%s rows = %d, want %d", name, len(r.Rows), q.Samples)
+			}
+			if err := r.ValidateAgainst(&q); err != nil {
+				t.Fatalf("%s did not validate against its own query: %v", name, err)
+			}
+		})
 	}
 }

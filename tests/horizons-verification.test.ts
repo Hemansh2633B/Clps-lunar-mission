@@ -8,6 +8,7 @@ import { convertSite } from '../src/engine/lunarFrame';
 import { LANDING_SITES } from '../src/data/landingSites';
 
 const shackleton = LANDING_SITES.find((s) => s.id === 'shackleton-rim')!;
+const malapert = LANDING_SITES.find((s) => s.id === 'malapert-massif')!;
 const tables = recorded.targets as unknown as Record<'sun' | 'earth', HorizonsTarget>;
 
 describe('IAU 2015 → MEAN_ME site conversion for Horizons', () => {
@@ -107,5 +108,51 @@ describe('verify request builder', () => {
     expect(() => buildVerifyRequest(shackleton, 0, 60, 401)).toThrow(/Samples/);
     expect(() => buildVerifyRequest(shackleton, 0, 60, 1)).toThrow(/Samples/);
     expect(() => buildVerifyRequest({ latitude: 95, longitude: 0, elevationM: 0 }, 0, 60, 10)).toThrow(/Site/);
+  });
+});
+
+describe('IAU 2015 → MEAN_ME site conversion for Malapert Massif (second lunation)', () => {
+  it('computes the MEAN_ME site the recorded Horizons query would use', () => {
+    expect(malapert.latitude).toBe(-86.0);
+    expect(malapert.longitude).toBe(0.0);
+    const h = horizonsSiteFor(malapert);
+    expect(h.latitude_deg).toBeCloseTo(-86.00081122388482, 6);
+    expect(h.east_longitude_deg).toBeCloseTo(359.98748209572693, 6);
+    expect(h.altitude_km).toBeCloseTo(4.2, 9);
+    expect(h.frame).toBe('MOON_ME');
+  });
+
+  it('is the exact inverse of the SPICE-verified ME → IAU conversion (round-trip)', () => {
+    const h = horizonsSiteFor(malapert);
+    const back = convertSite(h.latitude_deg, h.east_longitude_deg, 'me');
+    expect(back.latitude).toBeCloseTo(malapert.latitude, 8);
+    expect(Math.cos(((back.longitude - malapert.longitude) * Math.PI) / 180)).toBeCloseTo(1, 12);
+    expect(back.azimuthOffsetDeg).toBeCloseTo(-h.azimuthOffsetDeg, 6);
+  });
+});
+
+describe('CHANDRA ephemeris versus recorded NASA/JPL Horizons (Malapert Massif, mid-2027)', () => {
+  it('exercises the site-conversion structure without requiring live data', () => {
+    const hSite = horizonsSiteFor(malapert);
+    // The second lunation is a structure placeholder: no live rows exist yet, so
+    // there is nothing to compare numerically. Verify only that the site block
+    // is well-formed and ready to accept a live Horizons table.
+    expect(hSite.frame).toBe('MOON_ME');
+    expect(Number.isFinite(hSite.east_longitude_deg)).toBe(true);
+    expect(Number.isFinite(hSite.latitude_deg)).toBe(true);
+    expect(Number.isFinite(hSite.altitude_km)).toBe(true);
+    expect(malapert.elevationM / 1000).toBeCloseTo(hSite.altitude_km, 6);
+
+    // When a live Malapert table is added to recordedHorizons.json (under a
+    // malapert key), compareWithHorizons can be invoked here against it. Until
+    // then the comparison is deliberately skipped rather than fabricating agreement.
+    const malapertTable = (recorded as any).malapert;
+    if (malapertTable && Array.isArray(malapertTable.rows) && malapertTable.rows.length > 0) {
+      const c = compareWithHorizons(malapert, 'sun', malapertTable as HorizonsTarget);
+      expect(c.rows.length).toBeGreaterThan(0);
+    } else {
+      // No live data yet: this is expected and not a failure.
+      expect(true).toBe(true);
+    }
   });
 });

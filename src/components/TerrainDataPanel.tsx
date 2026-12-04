@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { AlertTriangle, CheckCircle2, CloudDownload, Database, ExternalLink, FileSearch, RefreshCw } from 'lucide-react';
-import type { AcquireResponse, DatasetEntry, DatasetMetadata, DatasetsResponse, TerrainData } from '../terrain/types';
+import type { AcquirePlan, AcquireResponse, DatasetEntry, DatasetMetadata, DatasetsResponse, TerrainData } from '../terrain/types';
 import { ApiError, BackendUnavailableError, terrainApi } from '../terrain/api';
 import { sourceById } from '../data/catalogue';
 import { formatBytes, modelEligibility, tiffCompressionLabel, tiffPredictorLabel } from '../terrain/datasets';
@@ -22,7 +22,7 @@ interface Props {
 
 type AcquireState =
   | { phase: 'idle' }
-  | { phase: 'planning' | 'downloading' }
+  | { phase: 'planning' | 'downloading'; plan?: AcquirePlan; fetched?: number; budget?: number }
   | { phase: 'planned'; plan: AcquireResponse; key: string }
   | { phase: 'done'; result: AcquireResponse }
   | { phase: 'error'; message: string };
@@ -45,6 +45,7 @@ export function TerrainDataPanel({ online, datasets, datasetsError, datasetId, o
   const [product, setProduct] = useState('');
   const [acquire, setAcquire] = useState<AcquireState>({ phase: 'idle' });
   const [refreshing, setRefreshing] = useState(false);
+  const eventSourceRef = useRef<EventSource | null>(null);
 
   const list = datasets?.datasets ?? [];
   const selected = list.find((d) => d.id === datasetId) ?? null;
@@ -63,14 +64,56 @@ export function TerrainDataPanel({ online, datasets, datasetsError, datasetId, o
     return () => { active = false; };
   }, [online, selected?.id, selected?.ready]);
 
+  // Close the SSE stream when the panel unmounts so the background acquisition is cancelled.
+  useEffect(() => {
+    return () => {
+      if (eventSourceRef.current) { eventSourceRef.current.close(); eventSourceRef.current = null; }
+    };
+  }, []);
+
   const run = async (dryRun: boolean) => {
     if (!productId || locationError) return;
+    // Close any previous SSE stream.
+    if (eventSourceRef.current) { eventSourceRef.current.close(); eventSourceRef.current = null; }
     setAcquire({ phase: dryRun ? 'planning' : 'downloading' });
     try {
-      const result = await terrainApi.acquire({ product_id: productId, latitude: location.latitude, longitude: location.longitude, radius_km: location.radius, dry_run: dryRun });
-      if (dryRun) { setAcquire({ phase: 'planned', plan: result, key: planKey }); return; }
-      // Refresh the list first, then report success and select the new dataset in one update,
-      // so "done" is never shown while the selector still points at another dataset.
+      const result = await terrainApi.acquireStart({ product_id: productId, latitude: location.latitude, longitude: location.longitude, radius_km: location.radius, dry_run: dryRun });
+      if (dryRun) {
+        if ('plan' in result && result.plan) { setAcquire({ phase: 'planned', plan: result, key: planKey }); }
+        return;
+      }
+      // Full acquisition: async, driven by SSE progress events.
+      if ('acquisition_id' in result) {
+        const id = result.acquisition_id as string;
+        setAcquire({ phase: 'downloading' });
+        const es = terrainApi.acquireEvents(id, (ev) => {
+          if (ev.event === 'progress') {
+            try {
+              const p = JSON.parse(ev.data);
+              setAcquire((prev) => prev.phase === 'downloading' ? { ...prev, fetched: p.fetched, budget: p.budget } : prev);
+            } catch { /* ignore malformed progress */ }
+          } else if (ev.event === 'result') {
+            try {
+              const parsed = JSON.parse(ev.data);
+              void onRefresh();
+              if (parsed.dataset?.id) onAcquired(parsed.dataset.id);
+              setAcquire({ phase: 'done', result: parsed as AcquireResponse });
+            } catch { /* ignore */ }
+          } else if (ev.event === 'error') {
+            try {
+              const err = JSON.parse(ev.data);
+              setAcquire({ phase: 'error', message: err.error || 'Acquisition failed.' });
+            } catch {
+              setAcquire({ phase: 'error', message: 'Acquisition failed.' });
+            }
+          } else if (ev.event === 'closed') {
+            eventSourceRef.current = null;
+          }
+        });
+        eventSourceRef.current = es;
+        return;
+      }
+      // Fallback: synchronous result.
       await onRefresh();
       if (result.dataset?.id) onAcquired(result.dataset.id);
       setAcquire({ phase: 'done', result });
@@ -215,7 +258,23 @@ export function TerrainDataPanel({ online, datasets, datasetsError, datasetId, o
               </div>
               <div aria-live="polite" data-testid="acquire-status" data-phase={acquire.phase}>
                 {locationError && <p className="lab-note warn">{locationError}</p>}
-                {acquire.phase === 'downloading' && <p className="lab-note" role="status">Reading the subset from NASA PGDA… this can take a minute.</p>}
+                {acquire.phase === 'downloading' && (
+                  <>
+                    <p className="lab-note" role="status">Reading the subset from NASA PGDA… this can take a minute.</p>
+                    {acquire.fetched !== undefined && acquire.budget !== undefined && (
+                      <div className="field" style={{ marginTop: 8 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: 'var(--dim)', marginBottom: 3 }}>
+                          <span>Downloaded</span>
+                          <span>{formatBytes(acquire.fetched)} / {formatBytes(acquire.budget)}</span>
+                        </div>
+                        <div className="bar-track"><div className="bar-fill" style={{ width: Math.min(100, Math.round((acquire.fetched / Math.max(1, acquire.budget)) * 100)) }} /></div>
+                        <button className="btn sm ghost" style={{ marginTop: 4 }} onClick={() => { if (eventSourceRef.current) { eventSourceRef.current.close(); eventSourceRef.current = null; } setAcquire({ phase: 'idle' }); }}>
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
                 {acquire.phase === 'planned' && (
                   <dl className="lab-meta" data-testid="acquire-plan">
                     <Row k="Download" v={<strong>≈ {formatBytes(acquire.plan.plan.estimated_download_bytes)}</strong>} />
