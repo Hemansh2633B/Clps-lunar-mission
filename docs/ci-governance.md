@@ -464,9 +464,9 @@ than assumed outstanding.
 
 | Action | Attempted here? | Result |
 |---|---|---|
-| Rename `Clps-lunar-mission` → `chandra` | **No** | Not attempted: renaming the repository changes the remote URL this session is authenticated against, and the branch protection/rulesets that reference the old name would need re-checking from a browser session. Left as an owner action by choice, not by inability. |
-| Repository description | **No** | Currently `keep working ` (trailing space). Cosmetic; changing product metadata was outside the CI-repair scope and is not reviewable as a code change. |
-| Branch protection on `main` | **No** | `GET /repos/…/branches/main/protection` returns **403 "Resource not accessible by integration"** for this session's token. The protection state could not even be *read*, so nothing is claimed about it. This is a token-scope limit, not a repository-permission limit (`permissions.admin` is true). |
+| Rename `Clps-lunar-mission` → `chandra` | **No — owner action** | Deliberately left to the owner: the repository name is the module path in `go.mod`, the checkout path in every CI job, the remote on every existing clone, and the Vercel project binding. It is a coordinated change, not a repo setting. |
+| Repository description | **No — owner action** | Currently `keep working ` (trailing space). Cosmetic product metadata, not reviewable as a code change; no code path depends on it. |
+| Branch protection on `main` | **No — token scope** | `GET /repos/…/branches/main/protection` returns **403 "Resource not accessible by integration"**. The protection state could not even be *read*, so nothing is claimed about whether it is configured. `permissions.admin` is true, so this is a token-scope limit rather than a permission one. |
 
 The exact check names to configure when protection is enabled are the five
 strings in the §10 table, verbatim:
