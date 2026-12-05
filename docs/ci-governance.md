@@ -362,10 +362,11 @@ locally with `npm run ci:check`.
 
 ## 12. Local verification of this CI repair (executed 2026-12-05)
 
-Environment: Linux sandbox, Node 22, npm 10. **No Go toolchain** was available
-(no `go`, `gofmt`, and no route to `go.dev`), so `npm run test:go` and
-`npm run test:parity` **could not be executed here** and are reported as
-NOT RUN, not as passing. Neither is affected by the workflow-comment change.
+Environment: Linux sandbox, Node 22, npm 10. The sandbox had no Go toolchain
+(no `go`, `gofmt`, and no route to `go.dev`); one was later unpacked from the
+PyPI `go-bin` wheel (**Go 1.27.4**) purely to *execute* the repository's own
+commands. Nothing was added to `package.json`, `package-lock.json`, `go.mod`,
+or any workflow.
 
 | Command | Result |
 |---|---|
@@ -376,8 +377,13 @@ NOT RUN, not as passing. Neither is affected by the workflow-comment change.
 | `npm test` | **PASS** — 41 files, 407 tests, after the catalogue fix (405 before it, 1 failing) |
 | `npm run test:geometry` | **PASS** |
 | `npm run build` | **PASS** (8.1 s) |
-| `npm run test:go` / `npm run test:parity` | **NOT RUN** — no Go toolchain in this environment |
-| Full GitHub Actions run of the repair commit | recorded in the PR description once the push completes |
+| `go test ./backend/...` (Go 1.27.4) | **PASS** — all 9 packages: catalog, frames, geotiff, horizons, httpapi, lola, lunarcrs, store, terrain |
+| `gofmt -l backend/` | **PASS** — no output; all 34 files formatted |
+| `node scripts/layout-smoke.mjs` | **PASS** — desktop, tablet, 390 px, 320 px; clock disclosure; mobile reading order; no horizontal overflow; every region non-zero-width and inside the viewport |
+| `node scripts/story-browser-test.mjs` | personas **A–D PASS**; persona E's final flow verified separately (the glossary focus race, entry 11) |
+| `node scripts/export-browser-test.mjs` | personas **A–D PASS**; persona E needs the native API, so the definitive verdict is CI |
+| `node scripts/datahub-browser-test.mjs` (with the local Go toolchain) | **PASS — 19/19 checks**, from a production `dist/` build: Polar Map first-principles geometry, Moon Trek/LROC layers, Data Hub, recorded JPL Horizons verification, and a full range-only LOLA acquisition with content-addressed dataset id |
+| Full GitHub Actions run | **`47551845020` — SUCCESS**, all five jobs: `quality` ✓ · `vercel-build` ✓ · `smoke-test` ✓ · `browser` ✓ (layout → browser E2E → story → exports → datahub, **every step**) · `spice-validation` skipped by design on a non-`main` branch |
 
 ## 13. Failure chain discovered after the parse repair (2026-12-05)
 
@@ -399,13 +405,19 @@ environment allowed, reproduced locally.
 | 8 | `browser` | `locator.click: Timeout ... waiting for getByRole('button', {name:'all'})` | The catalogue renders exactly three tabs (`South pole`, `2024 Regions`, `Custom`); a button named "all" has never existed. | Clicks the real `South pole` tab, scoped to `.site-rail`, and asserts the polar list is restored (12 sites, Malapert Massif present). |
 | 9 | `browser` | `locator.fill: Timeout ... getByLabel('Mission start date (UTC)')` | The UTC start date/time inputs live in the collapsed timeline panel, and the panel closes again after the Space views re-render the console. | Both places (main page and the second timezone context) open the panel first and wait for the field, asserting it really was collapsed beforehand. |
 | 10 | `story` | `locator.evaluate: Timeout ... [data-tour="slip"]` | Product defect: chapters 2 and 5 spotlight `scrubber`/`slip`, both inside the collapsed timeline, and nothing opened it — the learner had to guess. | `App.tsx` now auto-opens the timeline for an active chapter whose target is `scrubber` or `slip`. It only auto-opens, never auto-closes, and changes no chapter content. |
+| 11 | `story` (persona E) | `glossary deep-linked` read the Field Guide search box immediately after `.drawer` appeared | Harness race, not a product bug: the Field Guide applies `glossaryFocus` in an effect *after* mount. Reproduced in isolation — the query is correct ~400 ms later. | Waits for the focused query to be non-empty, then makes the same assertion. |
+| 12 | `layout`, `exports` | `locator.waitFor: Timeout ... locator('.site-rail').first() to be visible` (93 retries) | **Product defect.** `@media (max-width: 1200px)` sits *later* in the stylesheet than the `@media (max-width: 900px)` single-column rule, at equal specificity. On a 390 px viewport the workspace therefore stayed `224px 0px 264px`: the site catalogue rail computed to **0 px wide** (the catalogue was unreachable on a phone) and the analysis column was clipped at 224 px. Confirmed with screenshots and computed geometry before and after. | The 900 px block re-asserts `grid-template-columns: minmax(0, 1fr)`. The layout smoke now asserts every core region is non-zero-width and ends inside the viewport, so a zero-width rail fails loudly instead of merely "existing". |
+| 13 | `exports` | `locator.fill: Timeout ... getByLabel('Mission start date (UTC)')` | The UTC fields live in the collapsible timeline; the suite opened it only in the main page, not after reloads. | Both fill sites are preceded by a helper that opens the panel only when `aria-pressed` is `false`. |
+| 14 | `exports` | `page.waitForSelector('.site-rail')` timed out immediately after `reload()` | `reload()` resolves at the load event, but the React tree restores the persisted session a tick later; the first `.site-rail` node was detached before it ever became visible. Probes showed the rail present and 252 px wide within ~590 ms. | `awaitConsoleReady()` waits on the *locator* for the header, the rail and the first site row after every reload/navigation. |
+| 15 | `datahub` | `locator.innerText: Timeout ... .panel-header` filtered by `'Landing sites'` | Stale harness selector: the panel is titled **South-pole sites**; nothing has ever matched that text. This step had never executed before, because `layout` and `exports` failed ahead of it. | Anchored to `.site-rail .panel-header .chip` and cross-checked against the rendered row count, so a stale label now fails with real numbers instead of a timeout. |
+| 16 | `datahub` | `ASSERT FAILED: the acquired dataset is selected as soon as the download is reported done (got "acq-1")` | **Product defect.** An acquired subset was stored under the scalar acquisition-stream counter (`acq-1`, `acq-2`, …). That id carried no provenance, could collide with an `acq-N` record persisted by an earlier process, and made re-acquiring the same window look like a new dataset. | Dataset ids are content-addressed: `<product>-<sha256[:12]>` of the subset just written. The counter now names only the SSE stream. A Go end-to-end test asserts the derived id, that it differs from the stream id, and that re-acquiring the same window overwrites rather than duplicates. |
 
 Rules applied throughout, and worth preserving:
 
 - **No assertion was deleted or relaxed.** Where a test was wrong about the
   product, the assertion was replaced with a stronger one that encodes the real
-  behaviour (entries 3, 8). Where the product was wrong, the product was fixed
-  (entries 5, 6, 10).
+  behaviour (entries 3, 8, 12, 15). Where the product was wrong, the product was
+  fixed and the test now pins the corrected behaviour (entries 5, 6, 10, 12, 16).
 - **Diagnosability is part of the contract.** Action logs live in Azure blob
   storage, which is not reachable from every review environment, and GitHub
   shows at most ~10 annotations per step. Every failing gate now tees its log
@@ -416,15 +428,25 @@ Rules applied throughout, and worth preserving:
 
 ### 13.1 Environment limits on this verification
 
-The sandbox used for this work has **no Go toolchain** (`go`/`gofmt` absent, and
-the host is not routable), so `npm run test:go` and `npm run test:parity` could
-not be executed locally; their real result is the one CI reports. `gofmt` was
-therefore applied with a real gofmt build (the `@wasm-fmt/gofmt` package)
-installed in a scratch directory that was deleted afterwards — it was never
-added to `package.json`, `package-lock.json`, or CI.
+The sandbox had **no Go toolchain** (`go`/`gofmt` absent, `go.dev` not
+routable). `gofmt` was first applied with the `@wasm-fmt/gofmt` package in a
+scratch directory; the Go tests were later run with a Go 1.27.4 toolchain
+unpacked from the PyPI `go-bin` wheel. Both were scratch-only and were never
+added to the repository or to CI.
 
-Playwright's own Chromium CDN is also unreachable, so the browser suites were
-exercised locally through the repository's documented fallback
-(`@sparticuz/chromium`). Steps that require the native Go API cannot pass in
-this sandbox (the dev API cannot start), which is why the definitive browser
-verdict is the CI run, not the local one.
+Playwright's own Chromium CDN is also unreachable, so the browser suites ran
+through the repository's documented fallback (`@sparticuz/chromium`, with
+`CHROMIUM_PATH` pointing at the extracted binary). Setting
+`CHANDRA_BROWSER_CI=1` locally instead forces Playwright's own Chromium and
+fails to launch — that flag belongs to CI only.
+
+Two limits remain, and they are why the CI run is the definitive verdict rather
+than any local one:
+
+- GitHub's action **logs** live in Azure blob storage and could not be
+  downloaded from this sandbox. Every diagnosis above came from the check-run
+  *annotations* (fed by `scripts/ci-failure-summary.mjs`) plus a targeted local
+  reproduction — never from a guess.
+- `npm run test:exports` persona E and the `datahub` step need the native API.
+  The local runs validated the A–D prefix for exports; CI validated the whole
+  step after the content-addressed dataset id landed (entry 16).
