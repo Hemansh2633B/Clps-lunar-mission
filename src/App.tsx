@@ -441,6 +441,22 @@ export default function App() {
   const storyRef = useRef(story);
   storyRef.current = story;
 
+  // Tutorial chapters spotlight REAL controls (docs: story.ts `target`), and
+  // several of those controls — the synodic scrubber and the launch-slip slider
+  // — live in the Mission timeline panel, which is collapsed by default. Without
+  // this, `scrolledFor`/`measure()` in StorySpotlight could never find the
+  // target and the objective could not be completed without the user guessing
+  // that they must open a panel first. Auto-open it while a chapter that needs
+  // it is on screen, and only auto-open (never auto-close): a panel the user
+  // opened themselves must not be shut underneath them.
+  const TIMELINE_TARGETS = ['scrubber', 'slip'] as const;
+  const needsTimeline = story.active && !story.debrief && !story.recoveryNeeded
+    && story.chapter.target !== null
+    && (TIMELINE_TARGETS as readonly string[]).includes(story.chapter.target);
+  useEffect(() => {
+    if (needsTimeline) setTimelineOpen(true);
+  }, [needsTimeline]);
+
   // Chapter 7 needs RESOLVED results for every pinned scenario, even before the
   // matrix mounts them. Requests are refcounted alongside the matrix's own hooks.
   const watchComparisons = story.active && !story.debrief && !story.recoveryNeeded && story.chapter.id === 7;
