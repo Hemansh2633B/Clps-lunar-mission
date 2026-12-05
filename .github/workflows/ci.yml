@@ -96,26 +96,24 @@ jobs:
         run: npm ci
       - name: Build the native API binary
         run: npm run build
-      - name: Start dev stack and run smoke test
+      # scripts/smoke-test.mjs is self-contained: it builds and starts the native
+      # API on --api-port, starts the Vite console on --web-port, waits for
+      # /api/config, runs the checks, and tears both down. The previous version of
+      # this step ALSO ran `npm run dev:full` on the same ports first, so the
+      # script's own API could not bind:
+      #   listen tcp 0.0.0.0:8000: bind: address already in use
+      # and it exited 1 even though every endpoint check had passed. Run the
+      # script only, and let it own the lifecycle.
+      - name: Run the smoke test against a freshly started dev stack
         run: |
-          npm run dev:full -- --api-port 8000 --web-port 5173 > /tmp/devfull-smoke.log 2>&1 &
-          DEVPID=$!
-          for i in $(seq 1 60); do
-            if curl -sf http://localhost:8000/api/config >/dev/null 2>&1; then
-              echo "dev stack up"; break
-            fi
-            sleep 2
-          done
-          curl -sf http://localhost:8000/api/config >/dev/null || (echo "dev stack failed"; cat /tmp/devfull-smoke.log; kill $DEVPID 2>/dev/null || true; exit 1)
+          set +e
           node scripts/smoke-test.mjs --api-port 8000 --web-port 5173 2>&1 | tee /tmp/smoke.log
-          SMOKE_STATUS=${PIPESTATUS[0]}
-          kill $DEVPID 2>/dev/null || true
-          wait $DEVPID 2>/dev/null || true
-          if [ "$SMOKE_STATUS" -ne 0 ]; then
-            echo "::error title=Live-endpoint smoke test failed::node scripts/smoke-test.mjs exited with code $SMOKE_STATUS"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Live-endpoint smoke test failed::node scripts/smoke-test.mjs exited with code $status"
             tail -n 40 /tmp/smoke.log | sed 's/^/::error::/'
           fi
-          exit $SMOKE_STATUS
+          exit "$status"
 
   # Builds the real Vercel output with the official CLI (no credentials needed),
   # checks the generated routing table and EXECUTES the compiled Go function
