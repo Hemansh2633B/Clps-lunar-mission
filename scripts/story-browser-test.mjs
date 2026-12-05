@@ -84,6 +84,21 @@ const objectiveUnmet = async (page) => { await page.waitForTimeout(600); assert(
 const skipChapters = async (page, n) => { for (let i = 0; i < n; i++) { await page.locator('.story-nav').getByRole('button', { name: 'Skip chapter' }).click(); await page.waitForTimeout(300); } };
 const focusPress = async (loc, key = 'Enter') => { await loc.focus(); await loc.press(key); };
 const getSession = (page) => page.evaluate(() => { try { return JSON.parse(window.localStorage.getItem('chandra-story-session-v1')); } catch { return null; } });
+/**
+ * The launch-slip slider and the time scrubber live in the Mission timeline
+ * panel, which is COLLAPSED by default and is re-mounted whenever the console
+ * view changes. The app auto-opens it for the chapters that spotlight it, but a
+ * test must never depend on that side effect for a control it is about to
+ * manipulate — if the panel is closed, open it first (never close it).
+ */
+const ensureTimelineOpen = async (page) => {
+  const toggle = page.getByRole('button', { name: 'Toggle timeline' });
+  if (await toggle.count() === 0) return; // Space/Data views have no timeline
+  if (await toggle.getAttribute('aria-pressed') === 'false') {
+    await toggle.click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Toggle timeline"]')?.getAttribute('aria-pressed') === 'true');
+  }
+};
 // Best-effort captures: let workers settle first (SwiftShader can stall captures
 // mid-compute); the state assertions are the actual verification.
 const shot = async (page, name) => {
@@ -172,6 +187,7 @@ try {
     await page.locator('[role="dialog"]').getByRole('button', { name: /Small robotic lander/ }).click();
     await page.waitForTimeout(200);
     await page.locator('[role="dialog"]').getByRole('button', { name: 'Done' }).click();
+    await ensureTimelineOpen(page);
     const slip = page.locator('[data-tour="slip"]');
     for (const v of [3, 6, 9]) {
       await setRange(slip, v);
@@ -212,6 +228,7 @@ try {
     assert(await page.locator('.story-panel').getByText('One briefing window pinned', { exact: false }).count() > 0, 'A: identical repeat is not a comparison');
     assert(await page.locator('text=2/4 pinned').count() > 0, 'A: both pins really exist in the matrix');
     // A genuinely different window completes the pair; credit waits for resolution.
+    await ensureTimelineOpen(page);
     await setRange(slip, 7);
     await page.waitForTimeout(900);
     await pinViaStory(page);
@@ -340,6 +357,7 @@ try {
     await chooseTraining(page);
     await skipChapters(page, 4);
     assert((await title(page)).includes('The slip'), 'C: ch5');
+    await ensureTimelineOpen(page);
     await setRange(page.locator('[data-tour="slip"]'), 14);
     await objectiveMet(page);
     await answerCheck(page, 1);
@@ -370,6 +388,7 @@ try {
     await clickNext(page); // ch7
     assert((await title(page)).includes('Compare like with like'), 'C: ch7');
     await pinViaStory(page);
+    await ensureTimelineOpen(page);
     await setRange(page.locator('[data-tour="slip"]'), 0);
     await page.waitForTimeout(900);
     await pinViaStory(page);
@@ -621,6 +640,14 @@ try {
     await page.locator('.story-deeper summary').click();
     await page.locator('.story-deeper').getByRole('button', { name: 'Open in the Field Guide glossary' }).click();
     await page.waitForSelector('.drawer');
+    // The deep-link is applied by the Field Guide's own effect AFTER the drawer
+    // mounts, so reading the search box immediately after waitForSelector raced
+    // it and observed the pre-focus empty value. Wait for the effect's result —
+    // that is exactly the behaviour under test — then assert it.
+    await page.waitForFunction(() => {
+      const input = document.querySelector('[aria-label="Search the glossary"]');
+      return !!input && input.value.length > 0;
+    }, null, { timeout: 15000 }).catch(() => { /* the assert below reports the real state */ });
     assert((await page.locator('[aria-label="Search the glossary"]').inputValue()).length > 0, 'E: glossary deep-linked');
     await page.locator('[aria-label="Close field guide"]').click();
     await page.waitForTimeout(300);
