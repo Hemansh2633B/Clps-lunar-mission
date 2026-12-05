@@ -232,7 +232,15 @@ try {
 
   // Markers are drawn where first principles put them: clicking there selects the site.
   // (With the pre-1.12 mirrored drawing these clicks land on empty ground and create a custom site instead.)
-  const railCount = async () => Number(await page.locator('.panel-header', { hasText: 'Landing sites' }).locator('.chip').first().innerText());
+  // Count comes from the catalogue's own badge, anchored to the site rail (the panel
+  // was renamed "Landing sites" -> "South-pole sites"; the old label matched nothing).
+  // Cross-checked against the rendered rows so a stale/aliased selector fails loudly.
+  const railCount = async () => {
+    const badge = Number((await page.locator('.site-rail .panel-header .chip').first().innerText()).trim());
+    const rows = await page.locator('.site-rail .site-item').count();
+    assert(badge === rows, `catalogue badge (${badge}) matches rendered site rows (${rows})`);
+    return badge;
+  };
   const before = await railCount();
   for (const [name, lat, lon] of [['Cabeus B Peak', -82.5, 310], ['Slater Plain', -88.5, 223], ['Nobile Rim 1', -85.2, 53.5]]) {
     const p = await cssPoint(lat, lon, 10);
