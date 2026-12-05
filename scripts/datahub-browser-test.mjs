@@ -487,6 +487,8 @@ try {
   await panel.locator('[data-testid="acquire-done"]').waitFor({ timeout: 60000 });
   assert(fixtureLog.fullDownloads === 0 && fixtureLog.rangeRequests > rangesBefore, 'the subset was read by range requests; the full raster was never downloaded');
   // Success and selection are one UI update, so the selector already names the new dataset.
+  // Its id is content-addressed (product + subset SHA-256 prefix) and is therefore never
+  // the transient acquisition-stream counter (`acq-N`).
   const datasetId = await page.locator('#terrain-dataset').inputValue();
   assert(/^lola-ldem-80s-20mpp-adj-[0-9a-f]{12}$/.test(datasetId), `the acquired dataset is selected as soon as the download is reported done (got "${datasetId}")`);
   // The model on screen is now a real-mode extraction from exactly that dataset. (The fixture raster carries the
