@@ -232,7 +232,15 @@ try {
 
   // Markers are drawn where first principles put them: clicking there selects the site.
   // (With the pre-1.12 mirrored drawing these clicks land on empty ground and create a custom site instead.)
-  const railCount = async () => Number(await page.locator('.panel-header', { hasText: 'Landing sites' }).locator('.chip').first().innerText());
+  // Count comes from the catalogue's own badge, anchored to the site rail (the panel
+  // was renamed "Landing sites" -> "South-pole sites"; the old label matched nothing).
+  // Cross-checked against the rendered rows so a stale/aliased selector fails loudly.
+  const railCount = async () => {
+    const badge = Number((await page.locator('.site-rail .panel-header .chip').first().innerText()).trim());
+    const rows = await page.locator('.site-rail .site-item').count();
+    assert(badge === rows, `catalogue badge (${badge}) matches rendered site rows (${rows})`);
+    return badge;
+  };
   const before = await railCount();
   for (const [name, lat, lon] of [['Cabeus B Peak', -82.5, 310], ['Slater Plain', -88.5, 223], ['Nobile Rim 1', -85.2, 53.5]]) {
     const p = await cssPoint(lat, lon, 10);
@@ -479,6 +487,8 @@ try {
   await panel.locator('[data-testid="acquire-done"]').waitFor({ timeout: 60000 });
   assert(fixtureLog.fullDownloads === 0 && fixtureLog.rangeRequests > rangesBefore, 'the subset was read by range requests; the full raster was never downloaded');
   // Success and selection are one UI update, so the selector already names the new dataset.
+  // Its id is content-addressed (product + subset SHA-256 prefix) and is therefore never
+  // the transient acquisition-stream counter (`acq-N`).
   const datasetId = await page.locator('#terrain-dataset').inputValue();
   assert(/^lola-ldem-80s-20mpp-adj-[0-9a-f]{12}$/.test(datasetId), `the acquired dataset is selected as soon as the download is reported done (got "${datasetId}")`);
   // The model on screen is now a real-mode extraction from exactly that dataset. (The fixture raster carries the

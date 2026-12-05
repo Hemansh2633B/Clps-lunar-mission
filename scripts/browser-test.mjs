@@ -92,10 +92,23 @@ try {
 
   // Accessibility: the visual charts expose text alternatives (not visual/color-only),
   // and the time scrubber is a labelled, keyboard-operable slider.
+  //
+  // The timeline scrubber is a COLLAPSED panel by default (`timelineOpen` starts
+  // false in App.tsx), so it must be opened before its chart and slider exist in
+  // the DOM. Asserting its absence at load would have tested the default view
+  // state, not accessibility — open it explicitly with the labelled toggle and
+  // check the toggle reports the new state.
   assert(await page.locator('svg[aria-label*="Local horizon panorama"]').count() > 0, 'panorama chart has a text alternative');
-  assert(await page.locator('svg[aria-label*="Mission"]').count() > 0, 'timeline chart has a text alternative');
   assert(await page.locator('canvas[aria-label*="Stereographic map"]').count() > 0, 'polar map has a text alternative');
+  assert(await page.locator('svg[aria-label*="Mission"]').count() === 0, 'timeline panel starts collapsed');
+  const timelineToggle = page.getByRole('button', { name: 'Toggle timeline' });
+  assert(await timelineToggle.getAttribute('aria-pressed') === 'false', 'timeline toggle reports collapsed');
+  await timelineToggle.click();
+  await page.waitForSelector('svg[aria-label*="Mission"]');
+  assert(await timelineToggle.getAttribute('aria-pressed') === 'true', 'timeline toggle reports expanded');
+  assert(await page.locator('svg[aria-label*="Mission"]').count() > 0, 'timeline chart has a text alternative');
   assert(await page.getByLabel('Mission time scrubber').count() === 1, 'time scrubber is labelled + keyboard-operable');
+  await shot(page, '01c-timeline');
 
   // Challenge scope (South Pole): the catalog shows polar/artemis/custom tabs.
   // Near-side reference sites (Apollo 11, Chang'e 4) are intentionally out of
@@ -172,8 +185,18 @@ try {
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await page.waitForTimeout(300);
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
-  await page.waitForTimeout(200);
-  assert(await page.locator('.terrain-inspection').innerText().then((t) => t.includes('PINNED')), 'surface inspection pins');
+  // The inspector only appears after the click has been raycast against the
+  // rebuilt mesh, which on a software-rendered runner can take a full frame or
+  // more. A fixed 200 ms sleep raced that render; waiting for the state the
+  // assertion is about is both deterministic and stricter. The assertion below
+  // is unchanged — it still fails fast if the panel never pins.
+  const inspectionPanel = page.locator('.terrain-inspection');
+  await inspectionPanel.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.terrain-inspection');
+    return !!el && el.textContent.includes('PINNED');
+  }, null, { timeout: 15000 * SCALE }).catch(() => { /* fall through: the assert reports the real state */ });
+  assert(await inspectionPanel.innerText().then((t) => t.includes('PINNED')), 'surface inspection pins');
 
   // OrbitControls drag + reset.
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55);
@@ -309,8 +332,18 @@ try {
   await page.locator('.timelapse-bar button').first().click(); // pause
   await page.waitForFunction(() => window.__CHANDRA_PLANET__?.playing === false, null, { timeout: 5000 * SCALE });
   // Camera presets reposition the camera.
+  //
+  // Scoped to the viewer PANEL, not the canvas: .planet-viewport is the WebGL
+  // mount div and does not contain the preset buttons, which live in the
+  // panel header (src/components/PlanetViewer.tsx). The scope is still required
+  // because the site catalogue renders its own "South pole" tab button, so an
+  // unscoped getByRole('button', { name: 'South pole', exact: true }) resolves
+  // to two elements and Playwright strict mode rejects the click.
   const camBefore = (await planetState()).camera;
-  await page.getByRole('button', { name: 'South pole', exact: true }).click();
+  const planetPanel = page.locator('.planet-view');
+  const planetPreset = planetPanel.getByRole('button', { name: 'South pole', exact: true });
+  assert(await planetPreset.count() === 1, 'planet viewer exposes exactly one South-pole camera preset');
+  await planetPreset.click();
   await page.waitForFunction((before) => JSON.stringify(window.__CHANDRA_PLANET__?.camera) !== before, JSON.stringify(camBefore), { timeout: 5000 * SCALE });
   assert((await planetState()).camera[1] < -2, 'south-pole preset looks up at the pole');
 
@@ -334,14 +367,32 @@ try {
   }
   assert(await page.locator('.site-item', { hasText: 'region approx.' }).count() > 0, 'Artemis regions labeled region-approximate, not surveyed');
   await shot(page, '12-artemis-catalogue');
-  await page.getByRole('button', { name: 'all', exact: true }).click();
-  await page.waitForTimeout(200);
+  // Return to the default South-pole tab. The catalogue renders exactly three
+  // tabs (polar 'South pole', 'artemis' labelled '2024 Regions', 'custom'), so
+  // there is no 'all' button; the old locator could never resolve. The tab is
+  // scoped to .site-rail so it cannot collide with the Planet viewer's
+  // 'South pole' camera preset. The assertion checks the switch actually
+  // restored the polar list rather than trusting the click.
+  await page.locator('.site-rail').getByRole('button', { name: 'South pole', exact: true }).click();
+  await page.waitForTimeout(300);
+  assert(await page.locator('.site-item', { hasText: 'Malapert Massif' }).count() > 0, 'South-pole tab restores the polar candidate list');
 
   // Persistent provenance indicator reflects the illustrative default site.
   assert(await page.locator('.provenance').count() > 0, 'provenance indicator present');
   assert(await page.locator('text=ILLUSTRATIVE TERRAIN').count() > 0, 'illustrative provenance state shown');
 
   // UTC mission-start selector exists and drives a recompute (no stale results).
+  //
+  // The selector is part of the Mission timeline panel, which is COLLAPSED by
+  // default (App.tsx `timelineOpen` starts false). It was opened once earlier
+  // for the accessibility checks, but leaving the Space views re-renders the
+  // console and the panel is closed again, so it must be reopened here.
+  if (await page.locator('input[aria-label="Mission start date (UTC)"]').count() === 0) {
+    const toggle = page.getByRole('button', { name: 'Toggle timeline' });
+    assert(await toggle.getAttribute('aria-pressed') === 'false', 'timeline panel is collapsed after leaving Space views');
+    await toggle.click();
+  }
+  await page.getByLabel('Mission start date (UTC)').waitFor({ state: 'visible' });
   const startDate = page.getByLabel('Mission start date (UTC)');
   const startTime = page.getByLabel('Mission start time (UTC)');
   assert(await startDate.count() === 1, 'UTC mission-start date field present');
@@ -363,6 +414,10 @@ try {
   await tzPage.addInitScript(() => localStorage.setItem('chandra-onboarded-v1', '1'));
   await tzPage.goto(BASE, { waitUntil: 'load' });
   await tzPage.waitForSelector('.app-header .display');
+  // Same collapsed-timeline rule as the main page: the UTC start fields live in
+  // the Mission timeline panel, which starts closed.
+  await tzPage.getByRole('button', { name: 'Toggle timeline' }).click();
+  await tzPage.getByLabel('Mission start date (UTC)').waitFor({ state: 'visible' });
   await tzPage.getByLabel('Mission start date (UTC)').fill('2027-03-01');
   await tzPage.getByLabel('Mission start time (UTC)').fill('00:00');
   await tzPage.waitForSelector('text=How this score is computed', { timeout: 30000 * SCALE });

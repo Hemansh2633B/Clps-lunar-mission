@@ -60,6 +60,34 @@ const shot = async (page, name) => {
   await page.screenshot({ animations: 'disabled', path: `${OUT}/${name}.png`, timeout: 25000 }).catch(() => {});
 };
 const resolved = (page) => page.waitForSelector('text=How this score is computed', { timeout: 60000 });
+/**
+ * The UTC mission-start fields live in the Mission timeline panel, which is
+ * COLLAPSED by default (App.tsx `timelineOpen` starts false) and is re-mounted
+ * when the console view changes. Open it when it is closed; never close it.
+ * No-op in views that have no timeline.
+ */
+const ensureTimelineOpen = async (page) => {
+  const toggle = page.getByRole('button', { name: 'Toggle timeline' });
+  if (await toggle.count() === 0) return;
+  if (await toggle.getAttribute('aria-pressed') === 'false') {
+    await toggle.click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Toggle timeline"]')?.getAttribute('aria-pressed') === 'true');
+  }
+  await page.locator('input[aria-label="Mission start date (UTC)"]').waitFor({ state: 'visible' });
+};
+/**
+ * Wait until the console is actually interactive after a reload/navigation.
+ * `reload()` resolves when the load event fires, but the React tree mounts (and
+ * the persisted session resolves: training-workspace restore, recovery path) a
+ * tick later. Waiting for the header AND a visible site rail is the state every
+ * later step depends on; a bare waitForSelector('.site-rail') used to pass on a
+ * detached first-render node and then flake under a software renderer.
+ */
+const awaitConsoleReady = async (page) => {
+  await page.locator('.app-header .display').first().waitFor({ state: 'visible' });
+  await page.locator('.site-rail').first().waitFor({ state: 'visible' });
+  await page.locator('.site-item').first().waitFor({ state: 'visible' });
+};
 const selectSite = async (page, name) => {
   await page.locator('.site-item', { hasText: name }).first().click();
   await page.waitForTimeout(500);
@@ -230,6 +258,7 @@ try {
     await dem.buildRealDem();
     await dem.computeHorizon();
     await dem.useInMission();
+    await ensureTimelineOpen(page);
     await page.getByLabel('Mission start date (UTC)').fill('2040-06-01');
     await page.getByLabel('Mission start date (UTC)').blur();
     await page.waitForSelector('[role="alert"]', { timeout: 30000 });
@@ -290,8 +319,8 @@ try {
     await page.getByLabel('Site name').fill('Training Peak');
     await page.getByRole('button', { name: /Create site/ }).click();
     await page.waitForTimeout(700);
-    await page.reload();
-    await page.waitForSelector('.site-rail');
+    await page.reload({ waitUntil: 'networkidle' });
+    await awaitConsoleReady(page);
     await page.waitForTimeout(1200);
     assert(await page.locator('.site-item', { hasText: 'Training Peak' }).count() > 0, 'C: training custom site survives reload (deep-validated)');
     let sess = await getSession(page);
@@ -308,8 +337,8 @@ try {
       window.localStorage.setItem('chandra-story-session-v1', JSON.stringify({ v: 1, user, training }));
       window.localStorage.setItem('chandra-story-v1', JSON.stringify({ v: 1, status: 'paused', chapter: 5, completed: [0, 1, 2, 3, 4], answers: {}, suggestionDismissed: true }));
     }, { user: ws(), training: ws({ slipDays: 7 }) });
-    await page.reload();
-    await page.waitForSelector('.site-rail');
+    await page.reload({ waitUntil: 'networkidle' });
+    await awaitConsoleReady(page);
     await page.waitForTimeout(1500);
     sess = await getSession(page);
     assert(sess && sess.v === 2 && sess.training.slipDays === 7, 'C: valid v1 session migrated to v2 with data intact');
@@ -327,8 +356,8 @@ try {
         window.localStorage.setItem('chandra-story-session-v1', JSON.stringify(p));
       } catch { /* ignore */ }
     });
-    await page.reload();
-    await page.waitForSelector('.site-rail');
+    await page.reload({ waitUntil: 'networkidle' });
+    await awaitConsoleReady(page);
     await page.waitForTimeout(1200);
     assert((await toastText(page)).includes('could not be restored'), 'C: rejected session is reported, not silently dropped');
     assert(await getSession(page) === null || (await getSession(page)).user?.config?.durationDays !== 200, 'C: out-of-range config never applied');
@@ -351,8 +380,8 @@ try {
       window.localStorage.setItem('chandra-story-session-v1', raw.padEnd(800001, ' '));
       window.localStorage.setItem('chandra-story-v1', JSON.stringify({ v: 1, status: 'paused', chapter: 5, completed: [0, 1, 2, 3, 4], answers: {}, suggestionDismissed: true }));
     });
-    await page.reload();
-    await page.waitForSelector('.site-rail');
+    await page.reload({ waitUntil: 'networkidle' });
+    await awaitConsoleReady(page);
     await page.waitForTimeout(1200);
     assert((await toastText(page)).includes('too large to restore safely'), 'C: oversized session reports the size-specific rejection');
     assert(await getSession(page) === null, 'C: oversized payload never applied and is cleared');
@@ -431,6 +460,7 @@ try {
     await dem.buildRealDem();
     await dem.computeHorizon();
     await dem.useInMission();
+    await ensureTimelineOpen(page);
     await page.getByLabel('Mission start date (UTC)').fill('2040-06-01');
     await page.getByLabel('Mission start date (UTC)').blur();
     await page.waitForSelector('[role="alert"]', { timeout: 30000 });
@@ -449,7 +479,7 @@ try {
     const mob = await newPage({ viewport: { width: 390, height: 844 } });
     await mob.emulateMedia({ reducedMotion: 'reduce' });
     await mob.goto(BASE);
-    await mob.waitForSelector('.site-rail', { timeout: 30000 });
+    await mob.locator('.site-rail').first().waitFor({ state: 'visible' });
     const mExport = mob.getByRole('button', { name: 'Export', exact: true });
     assert(await mExport.count() > 0, 'E: export control present at 390px');
     await mExport.click();

@@ -6,6 +6,112 @@ validation, and passed from skipped — a skipped SPICE test is never reported
 as a passed validation. See `docs/scientific-method.md` for the method and its
 limits, and `docs/known-issues.md` for open engineering findings.
 
+## CI repair — executed evidence (2026-12-05)
+
+Executed on branch `arena/bece346b-clps-lunar-mission` from `1d9fddb`
+(`main`). `APP_VERSION` remains **1.12.0** and `REPORT_SCHEMA_VERSION`
+remains **2.1.0**: no scientific equation, numerical output, report field,
+threshold or confidence gate changed. This section exists because the branch's
+CI was red at HEAD and the red was hiding real product defects, not just
+flaky tests.
+
+**What was wrong, in one line.** A YAML parse error (a `//` comment inside the
+workflow) meant CI never ran at all. Repairing the parse made the pipeline
+*run*, which then exposed sixteen stacked failures — eleven in test harnesses
+that had drifted from the product, and five real defects in the application.
+`docs/ci-governance.md` §13 records all sixteen with root cause and fix.
+
+### Product defects found and closed
+
+| Defect | Evidence it was real | Fix |
+|---|---|---|
+| Chapters 2 and 5 spotlight `scrubber`/`slip`, both inside the timeline panel that is collapsed by default — the learner was told to look at something off-screen | CI annotation `locator.evaluate: Timeout … [data-tour="slip"]`; local probe: panel absent, `slip:0` | `App.tsx` auto-opens the timeline for an active chapter whose target is in it. It only opens, never closes; no chapter content changed. |
+| **The phone layout was broken.** At 390 px the workspace stayed `224px 0px 264px` because the `max-width: 1200px` rule sits later in the cascade than the `max-width: 900px` single-column rule at equal specificity. The site catalogue rail computed to **0 px wide** — the catalogue was unreachable on a phone — and the analysis column was clipped at 224 px | CI annotation `locator('.site-rail').first() to be visible` (93 retries); measured geometry and screenshots at 390 px before/after | The 900 px block re-asserts `grid-template-columns: minmax(0, 1fr)`. |
+| **Acquired DEM datasets had meaningless, collidable ids.** A LOLA subset was stored under the acquisition-stream counter (`acq-1`, `acq-2`, …): no provenance, collision with any persisted `acq-N` from an earlier process, and re-acquiring the same window looked like a different dataset | CI annotation `ASSERT FAILED: … (got "acq-1")` | Ids are content-addressed: `<product>-<sha256[:12]>` of the subset just written. The counter now names only the SSE stream. |
+| Terrain Lab re-rendered without bound after a build (`Maximum update depth exceeded`) | caught by the suite's console-error gate | `setForm` returns the previous state for unchanged parameters; the initial-model effect depends on `backend` and calls the latest `build` through a ref. |
+| `smoke-test` started a second API on ports already bound by the step | `API exited with code 1 … bind: address already in use` after every endpoint check passed | The step runs the self-contained script alone. |
+
+### Test harness defects found and closed
+
+No assertion was deleted or relaxed. Where a test was wrong about the product,
+it was replaced by a stronger one that encodes the real behaviour; where the
+product was wrong, the product was fixed and the test now pins the fix.
+
+- Timeline/chart accessibility and UTC start fields: the suite now opens the
+  collapsed panel and asserts the collapsed → `aria-pressed` → open → labelled
+  control sequence instead of assuming the panel is open.
+- `'all'` catalogue tab: no such control has ever existed. The suite clicks the
+  real `South pole` tab and asserts the polar list is restored.
+- `South pole` ambiguity: the catalogue tab and the Planet viewer's camera
+  preset share the accessible name; the preset locator is now scoped to
+  `.planet-view` and asserts a count of 1.
+- Persisted-slip read after reload: the panel is reopened first.
+- Field Guide deep link: the drawer applies the focused query in an effect
+  after mount, so the suite waits for the query instead of racing it.
+- Export suite reloads: `reload()` resolves at the load event, but the React
+  tree restores the persisted session a tick later, so the first `.site-rail`
+  node was detached before it became visible. `awaitConsoleReady()` now waits
+  on the locators for the header, rail and first row.
+- Data Hub catalogue count: the selector searched for a panel titled
+  "Landing sites"; the panel is "South-pole sites". Anchored to `.site-rail`
+  and cross-checked against the rendered row count, so a stale label fails with
+  real numbers instead of a timeout.
+
+### Executed results
+
+Environment: Linux x86_64, Node 22.22.3, Go **1.27.4**, headless Chromium with
+software rendering (`@sparticuz/chromium`; Playwright's CDN is unreachable
+here). The Go toolchain and `gofmt` were unpacked from the PyPI `go-bin` wheel
+for this verification only — **no dependency was added** to `package.json`,
+`package-lock.json`, `go.mod`, or any workflow.
+
+| Gate | Command | Executed result |
+|---|---|---|
+| Workflow syntax | `python3 -c "yaml.safe_load(…)"` | parsed before repair: **FAIL** (`line 50/51`); after: **PASS** |
+| Workflow guard | `npm run ci:check` | **PASS**; with one `//` comment re-inserted: **FAIL as intended** |
+| Typecheck | `npm run typecheck` | **clean** (also covers `scripts/`) |
+| Unit suites | `npm test` | **407 passed, 41 files** |
+| Production build | `npm run build` | **clean** |
+| Geometry | `npm run test:geometry` | passed |
+| Native backend | `go test ./backend/...` | **passed, 9 packages**: catalog, frames, geotiff, horizons, httpapi, lola, lunarcrs, store, terrain |
+| Formatting | `gofmt -l backend/` | **no output** — all 34 files formatted |
+| Responsive layout smoke | `node scripts/layout-smoke.mjs` | **passed** at 1440, 1024, 390 and 320 px, including the new non-zero-width / in-viewport assertions |
+| Story tutorial E2E | `node scripts/story-browser-test.mjs` | personas **A–D PASS** locally; persona E's deep-link flow verified separately (the race above) |
+| Scientific-export E2E | `node scripts/export-browser-test.mjs` | personas **A–D PASS** locally; persona E needs the running native API, so CI is the verdict |
+| Data-feature E2E | `node scripts/datahub-browser-test.mjs` | **PASSED — 19/19 checks** from a production `dist/` build, including the bounded range-only LOLA acquisition and the content-addressed dataset id |
+
+### GitHub Actions runs
+
+| Run | Commit | Result |
+|---|---|---|
+| 47527371032 | pre-repair | **never started** — workflow file did not parse |
+| 47544931416 | `ee2336d` | quality ✓ · vercel ✓ · smoke ✓ · **browser ✗ at the exports step** (`Mission start date (UTC)`) |
+| 47548706266 | `ef78818` | quality ✓ · vercel ✓ · smoke ✓ · **browser ✗ at the exports step** (`.site-rail` not visible — the 390 px cascade defect) |
+| 47549878874 | `a378a39` | layout ✓ · browser E2E ✓ · story ✓ · exports ✓ · **datahub ✗** (stale selector, then `acq-1`) |
+| 47550660609 | `de62056` | same step, deeper: **`acq-1`** — the dataset-id defect |
+| **47551845020** | `aa23a29` | **SUCCESS — all five jobs**: quality ✓ · vercel-build ✓ · smoke-test ✓ · browser ✓ (**every step**: layout, browser E2E, story, exports, datahub) · `spice-validation` skipped by design off `main` |
+| **47552626551** | `21e953a` | **SUCCESS** — same tree plus the governance §12/§13 rewrite; confirms the docs commit did not disturb the tree |
+| **47553688699 (PR #17, pull_request)** | `011300a` | **all five checks green, SPICE included**: quality ✓ (1m27s) · smoke-test ✓ (50s) · vercel-build ✓ (1m1s) · browser ✓ (7m17s, every step) · **spice-validation ✓ (20s)** — kernels fetched from the checksummed mirrors and the kernel-gated frame tests executed, not skipped, because a pull request triggers that job |
+| 47554518357 (PR #17, push) | `0033744` | all five green again (browser 6m2s) |
+| **47555162722 (PR #17)** | `ce5faf8` | **all five green**: quality ✓ (1m39s) · smoke-test ✓ (40s) · vercel-build ✓ (58s) · browser ✓ (6m57s) · spice-validation ✓ (24s) |
+
+`spice-validation` is skipped on `arena/**` push runs by the workflow's own
+condition, so those rows do **not** claim SPICE validation. It *did* run for
+real on PR #17 (last row), where the job fetches kernels and executes the
+kernel-gated frame tests.
+
+### Limits of this evidence
+
+- GitHub's action **logs** live in Azure blob storage and could not be
+  downloaded from this sandbox. Every diagnosis used the check-run
+  *annotations* (fed by `scripts/ci-failure-summary.mjs`) plus a local
+  reproduction.
+- No live NASA/JPL/LROC service was contacted. The datahub suite stubs those at
+  the network boundary and validates placement against first principles; that
+  limitation is unchanged from v1.12 (see `known-issues.md`).
+- The mobile fixes were verified at 390 px and 320 px in headless Chromium, not
+  on a physical device, and not with a screen reader.
+
 ## v1.12.0 native backend and lunar data release — executed evidence
 
 Executed on branch `arena/0f3b6dab-clps-lunar-mission` from the merged v1.11
@@ -317,7 +423,7 @@ report format do not change.
 |---|---|---|
 | TypeScript typecheck | `npm run typecheck` | clean |
 | Production build | `npm run build` | clean; React / Three / ephemeris split into separate chunks |
-| Engine + SPICE-reference validation + frame allowlist + transition stress + event-aware energy + analysis status + sampling/battery + catalogue + presets + explanations + UTC + workflow + simulation client + export + DEM-profile + vehicle/geo + story chapter/progress/narrative + identity/session/coarse-resolution + v1.12 polar projection, Horizons comparison and Data Hub unit tests | `npm test` | **368 passed** (Vitest, 35 files) |
+| Engine + SPICE-reference validation + frame allowlist + transition stress + event-aware energy + analysis status + sampling/battery + catalogue + presets + explanations + UTC + workflow + simulation client + export + DEM-profile + vehicle/geo + story chapter/progress/narrative + identity/session/coarse-resolution + v1.12 polar projection, Horizons comparison and Data Hub unit tests | `npm test` | **407 passed** (Vitest, 41 files) as of the 2026-12-05 CI repair; 368 passed (35 files) at the v1.12 tag |
 | Native backend: GeoTIFF reader, projections, DEM validation, extraction, horizon, frames, Horizons client, LOLA acquisition, storage, catalogue, HTTP API | `npm run test:go` | **77 tests + 30 subtests passed, 2 opt-in live tests skipped** (v1.12 executed evidence above). Replaces the v1.11 Python suite (92 passed, 4 skipped at removal), whose behaviour is preserved as the recorded reference in `tests/golden/`. |
 | SPICE evidence tool (optional, Python) | `pytest tools/spice-evidence -q -rs` | **22 passed, 4 skipped** without kernels; the CI `spice-validation` job fetches kernels and runs the gated tests for real |
 | Vercel configuration and built function | `npm run vercel:check` / `-- --built` | passed locally (v1.12 executed evidence above); not a live deployment |

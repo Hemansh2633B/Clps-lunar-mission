@@ -120,6 +120,53 @@ PGDA for real from a machine with network access; they have not been run.
   release's run; the committed images are from v1.11. The suite's assertions
   ran and passed.
 
+## Closed in the 2026-12-05 CI repair
+
+These were found because CI had never actually run (a YAML parse error in the
+workflow). Fixing the parse let the pipeline run and exposed them. Full
+diagnosis and commands: [verification.md](verification.md) and
+[ci-governance.md](ci-governance.md) §13.
+
+### The workspace was unusable at phone widths — CLOSED
+
+At 390 px the layout stayed three columns. `@media (max-width: 1200px)` is
+declared *after* the `@media (max-width: 900px)` single-column rule and has the
+same specificity, so it won the cascade. The site catalogue rail computed to
+**0 px wide** — the catalogue could not be reached on a phone at all — and the
+analysis column was clipped at 224 px inside a 390 px viewport.
+
+Fixed by re-asserting `grid-template-columns: minmax(0, 1fr)` in the 900 px
+block. The responsive layout smoke previously asserted that the three regions
+*exist*; it now asserts each is **non-zero-width and inside the viewport**, so
+this class of defect fails loudly instead of passing.
+
+Residual: verified at 390 px and 320 px in headless Chromium only, not on a
+physical device.
+
+### Acquired DEM datasets had collidable, meaningless ids — CLOSED
+
+A LOLA acquisition stored its subset under the in-memory acquisition-stream
+counter (`acq-1`, `acq-2`, …). The dataset id therefore carried no provenance,
+could collide with an `acq-N` record persisted by an earlier process, and made
+re-acquiring the same window look like a new dataset.
+
+Ids are now content-addressed: `<product>-<sha256[:12]>` of the subset just
+written. The counter still names the SSE progress stream only. A Go end-to-end
+test asserts the derived id, that it differs from the stream id, and that
+re-acquiring the same window overwrites rather than duplicates.
+
+Residual: the id changes if the product or the subset bytes change, so a
+bookmark to an old `acq-N` id is no longer meaningful. Nothing in the app
+persisted such an id across sessions.
+
+### Tutorial chapters pointed at off-screen controls — CLOSED
+
+Chapters 2 and 5 spotlight the timeline scrubber and the day slip, both inside
+the timeline panel, which is collapsed by default. The learner was told to look
+at a control that was not rendered. The console now opens the timeline for an
+active chapter whose target lives there, and never closes it behind the
+learner.
+
 ## Closed in v1.12.0
 
 ### Polar Map drew markers mirrored against its imagery — CLOSED

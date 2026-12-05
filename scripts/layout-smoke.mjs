@@ -62,6 +62,13 @@ try {
     });
     assert(layout.scrollWidth <= layout.viewportWidth, `${viewport.label}: no page-level horizontal overflow (${layout.scrollWidth}px > ${layout.viewportWidth}px)`);
     assert(layout.center && layout.sites && layout.telemetry, `${viewport.label}: all core workspace regions exist`);
+    // A region can "exist" with a zero-width box: at 390px the 1200px three-column
+    // override used to win over the 900px single-column rule, leaving the site rail
+    // 0px wide (catalog unreachable) and the analysis column clipped.
+    for (const [name, region] of Object.entries({ analysis: layout.center, sites: layout.sites, telemetry: layout.telemetry })) {
+      assert(region.width > 0, `${viewport.label}: ${name} region is rendered, not a zero-width box`);
+      assert(region.right <= viewport.width + 1, `${viewport.label}: ${name} region stays inside the viewport (${region.right}px > ${viewport.width}px)`);
+    }
     if (viewport.width > 900) {
       assert(layout.columns >= 3, 'desktop retains the three-column planning layout');
       assert(layout.sites.left < layout.center.left && layout.center.left < layout.telemetry.left, 'desktop rail ordering is sites → analysis → telemetry');

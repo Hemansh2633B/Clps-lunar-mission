@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  AVAILABILITY_LABEL, BUNDLED_BASEMAP_ID, CATALOGUE, EXTERNAL_VIEWERS, INTEGRATION_LABEL, MAP_LAYER_SOURCES, coordinateText, matchesSource, sourceById,
+  AVAILABILITY_LABEL, BUNDLED_BASEMAP_ID, CATALOGUE, EXTERNAL_VIEWERS, INTEGRATION_LABEL, MAP_LAYER_SOURCES, SOURCE_AVAILABILITIES, SOURCE_INTEGRATIONS, coordinateText, matchesSource, sourceById,
 } from '../src/data/catalogue';
 import { CONFIGURED_DATASET, datasetParam, formatBytes, modelEligibility, pickDataset, tiffCompressionLabel, tiffPredictorLabel } from '../src/terrain/datasets';
 import { describeSourceProvenance, terrainProfileFromHorizon } from '../src/terrain/missionProfile';
@@ -36,6 +36,35 @@ describe('source catalogue integrity', () => {
       expect(s.product_name.length, s.id).toBeGreaterThan(3);
     }
     expect(CATALOGUE.sources.length).toBeGreaterThanOrEqual(20);
+  });
+
+  /**
+   * The catalogue is loaded from JSON through a type assertion, so TypeScript
+   * cannot prove the data agrees with the declared unions. This is the check that
+   * does: every enum-ish field must be a declared member, and no member may be
+   * missing a label. Regression: `lola-ldem-companions` shipped
+   * `availability: 'ingested'` (undeclared) and a free-text `integration`
+   * sentence, which rendered an undefined chip and broke the suite above.
+   */
+  it('keeps the data file arithmetically equal to the declared unions', () => {
+    const availabilitySet = new Set<string>(SOURCE_AVAILABILITIES);
+    const integrationSet = new Set<string>(SOURCE_INTEGRATIONS);
+    // No member may lack a label, and no label may describe an undeclared member.
+    expect(Object.keys(AVAILABILITY_LABEL).sort()).toEqual([...availabilitySet].sort());
+    expect(Object.keys(INTEGRATION_LABEL).sort()).toEqual([...integrationSet].sort());
+    for (const s of CATALOGUE.sources) {
+      expect(availabilitySet.has(s.availability), `${s.id}: availability "${s.availability}" is not declared`).toBe(true);
+      expect(integrationSet.has(s.integration), `${s.id}: integration "${s.integration}" is not a declared category`).toBe(true);
+    }
+  });
+
+  it('labels the LOLA uncertainty companion as a bounded range read, not a bundled asset', () => {
+    const companions = sourceById('lola-ldem-companions');
+    expect(companions).toBeDefined();
+    // It is fetched per-window from PGDA over HTTP range requests; calling it
+    // "ingested" would imply a local copy that does not exist.
+    expect(companions?.availability).toBe('remote-range');
+    expect(companions?.integration).toBe('terrain-uncertainty');
   });
 
   it('represents unknown metadata as null, never as an empty or placeholder string', () => {

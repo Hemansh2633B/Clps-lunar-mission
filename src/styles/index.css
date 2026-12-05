@@ -560,6 +560,11 @@ input[type="range"].earth::-webkit-slider-thumb { background: var(--lagoon); }
   .workspace { grid-template-columns: 224px minmax(0, 1fr) 264px; }
 }
 @media (max-width: 900px) {
+  /* Re-assert the single-column layout: the 1200px two/three-column override above
+     comes later in the cascade at equal specificity, so without this the phone
+     workspace fell back to `224px 0px 264px` — a 0px-wide site rail (catalog
+     unreachable) and a clipped analysis column. */
+  .workspace { grid-template-columns: minmax(0, 1fr); }
   .workspace:not(.terrain):not(.orbital) .center-stack { order: -2; }
   .workspace:not(.terrain):not(.orbital) .site-rail { order: -1; }
   .workspace:not(.terrain):not(.orbital) .telemetry-rail { order: 0; }

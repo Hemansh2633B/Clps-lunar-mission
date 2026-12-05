@@ -562,7 +562,10 @@ func TestAcquireWorkflowEndToEnd(t *testing.T) {
 	}
 	ds := result["dataset"].(map[string]any)
 	id := ds["id"].(string)
-	if id != aid || ds["ready"] != true || result["storage"].(map[string]any)["kind"] != "local" || len(result["sha256"].(string)) != 64 {
+	// The dataset id is content-addressed (product + subset checksum), so it is
+	// distinct from the transient acquisition-stream id and reproducible.
+	sha := result["sha256"].(string)
+	if id != "lola-ldem-80s-20mpp-adj-"+sha[:12] || id == aid || ds["ready"] != true || result["storage"].(map[string]any)["kind"] != "local" || len(sha) != 64 {
 		t.Fatalf("acquired dataset: %v", ds)
 	}
 	prov := ds["source"].(map[string]any)["provenance"].(map[string]any)
@@ -598,6 +601,21 @@ func TestAcquireWorkflowEndToEnd(t *testing.T) {
 	// 4) files really are in the store directory, and nowhere else
 	if files, _ := filepath.Glob(filepath.Join(dir, "datasets", "*")); len(files) != 2 {
 		t.Fatalf("store contains %v", files)
+	}
+	// 4b) re-acquiring the same window is idempotent: the id is content-derived, so
+	// the second acquisition overwrites the same two files instead of minting a
+	// duplicate record (a process-local counter would have produced acq-2 here,
+	// and could collide with a persisted acq-N from an earlier process).
+	rec, got = call(h, "POST", "/api/terrain/acquire", site, "")
+	if rec.Code != 202 {
+		t.Fatalf("re-acquire start: %d %v", rec.Code, got)
+	}
+	again := waitForAcquisition(t, h, got["acquisition_id"].(string))
+	if again == nil || again["dataset"].(map[string]any)["id"] != id {
+		t.Fatalf("re-acquisition changed the dataset id: %v", again["dataset"])
+	}
+	if files, _ := filepath.Glob(filepath.Join(dir, "datasets", "*")); len(files) != 2 {
+		t.Fatalf("re-acquisition duplicated the store entry: %v", files)
 	}
 	// 5) failures: arbitrary URLs, unknown products, invalid input (all synchronous 400s)
 	for body, fragment := range map[string]string{

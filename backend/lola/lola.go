@@ -72,8 +72,8 @@ func sibling(id, file string) Product {
 		if strings.HasSuffix(part, "mpp") {
 			if resolution, err := strconv.ParseFloat(strings.TrimSuffix(part, "mpp"), 64); err == nil && resolution > 0 {
 				p.NominalResolutionM = resolution
-	}
-	}
+			}
+		}
 	}
 	p.CoverageNote = "Southern-polar LOLA mosaic; exact footprint is determined from the source GeoTIFF georeferencing. This product does not provide global or far-side coverage."
 	return p
@@ -244,25 +244,25 @@ func (r *RangeReader) fetch(off, n int64) ([]byte, error) {
 			case <-r.Ctx.Done():
 				return nil, errors.New("DEM acquisition timed out; choose a smaller radius or retry.")
 			case <-time.After(delay):
-	}
-	}
+			}
+		}
 		buf, err := r.fetchOnce(off, n)
 		if err == nil {
 			r.Fetched += n
 			if r.OnProgress != nil {
 				r.OnProgress(r.Fetched, r.MaxBytes)
-	}
+			}
 			return buf, nil
-	}
+		}
 		// Refusal errors (bad range, budget, range not honoured, source changed) are
 		// never retried: they indicate a permanent problem with the source or request.
 		if !isTransportError(err) {
 			return nil, err
-	}
+		}
 		lastErr = err
 		if r.Ctx.Err() != nil {
 			return nil, errors.New("DEM acquisition timed out; choose a smaller radius or retry.")
-	}
+		}
 	}
 	return nil, errors.New("the NASA DEM server could not be reached (" + transportReason(r.Ctx, lastErr) + ")")
 }
@@ -337,7 +337,7 @@ func (r *RangeReader) ReadAt(p []byte, off int64) (int, error) {
 		buf, err := r.fetch(off, n)
 		if err != nil {
 			return 0, err
-	}
+		}
 		return copy(p, buf), nil
 	}
 	if r.chunks == nil {
@@ -351,14 +351,14 @@ func (r *RangeReader) ReadAt(p []byte, off int64) (int, error) {
 			var err error
 			if chunk, err = r.fetch(idx*chunkSize, size); err != nil {
 				return int(done), err
-	}
+			}
 			if len(r.order) >= maxChunks {
 				delete(r.chunks, r.order[0])
 				r.order = r.order[1:]
-	}
+			}
 			r.chunks[idx] = chunk
 			r.order = append(r.order, idx)
-	}
+		}
 		done += int64(copy(p[done:], chunk[off+done-idx*chunkSize:]))
 	}
 	return int(n), nil
@@ -385,7 +385,7 @@ func (o *Options) client() *http.Client {
 	return &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
 		if !AllowedURL(req.URL.String(), allow) {
 			return errors.New("redirect to a host outside the allowlist")
-	}
+		}
 		return nil
 	}}
 }
@@ -532,11 +532,11 @@ func validateErrCompanion(ctx context.Context, o Options, d *terrain.DEM, errURL
 		return false, "cannot read companion grid header; vertical uncertainty not certified"
 	}
 	ed, err := terrain.Inspect(f, map[string]any{
-		"vertical_unit":              "m",
-		"value_kind":                 "elevation",
-		"elevation_reference":        "LOLA surface height error relative to the 1737.4 km reference sphere",
+		"vertical_unit":                "m",
+		"value_kind":                   "elevation",
+		"elevation_reference":          "LOLA surface height error relative to the 1737.4 km reference sphere",
 		"elevation_reference_radius_m": d.Info.ElevationReferenceRadiusM,
-		"lunar_reference_frame":      d.Info.LunarReferenceFrame,
+		"lunar_reference_frame":        d.Info.LunarReferenceFrame,
 	}, errURL[strings.LastIndex(errURL, "/")+1:])
 	if err != nil {
 		return false, "companion grid failed datum/frame validation; vertical uncertainty not certified"
@@ -577,10 +577,10 @@ func productCoverageError(d *terrain.DEM) error {
 		provider, _ := d.Info.Provenance["provider"].(string)
 		if strings.TrimSpace(provider) == "" {
 			provider = "configured provider"
-	}
+		}
 		if note, ok := d.Info.Provenance["coverage_note"].(string); ok && strings.TrimSpace(note) != "" {
 			return terrain.Errorf("Requested square is outside or cannot be mapped into the configured product footprint (%s): %s", provider, note)
-	}
+		}
 		return terrain.Errorf("Requested square is outside or cannot be mapped into the configured product footprint (%s). No fallback dataset was selected.", provider)
 	}
 	// Keep the historical message for the original test fixture/golden contract.
@@ -613,14 +613,14 @@ func PlanSubset(d *terrain.DEM, lat, lon, radiusKm float64) (*Plan, error) {
 			lo, la, ok := local.Inverse(east, north)
 			if !ok {
 				return nil, productCoverageError(d)
-	}
+			}
 			x, y, ok := d.CRS.Forward(lo, la)
 			if !ok || math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
 				return nil, productCoverageError(d)
-	}
+			}
 			minX, maxX = math.Min(minX, x), math.Max(maxX, x)
 			minY, maxY = math.Min(minY, y), math.Max(maxY, y)
-	}
+		}
 	}
 	g := d.GT
 	if g[2] != 0 || g[4] != 0 {
@@ -832,7 +832,7 @@ func Acquire(ctx context.Context, o Options, latitude, longitude, radiusKm any, 
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, terrain.Errorf("DEM acquisition timed out; choose a smaller radius or retry.")
-	}
+		}
 		return nil, err
 	}
 	prov := sub.Config["subset_provenance"].(map[string]any)

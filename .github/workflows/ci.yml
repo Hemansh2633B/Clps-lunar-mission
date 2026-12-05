@@ -39,16 +39,44 @@ jobs:
         run: npm test
       - name: Geometry checks
         run: npm run test:geometry
+      # The step's exit code is preserved exactly (PIPESTATUS, no `|| true`), so
+      # this never turns a failure into a pass. It only re-emits the tail of the
+      # output as check-run annotations: action logs live in Azure blob storage,
+      # which is not reachable from every review environment, whereas annotations
+      # are served by the API.
       - name: Native backend (gofmt, vet, Go tests incl. Python-golden parity and Flask contract replay)
-        run: npm run test:go
+        run: |
+          set +e
+          npm run test:go 2>&1 | tee /tmp/go-test.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Go backend step failed::npm run test:go exited with code $status"
+            node scripts/ci-failure-summary.mjs /tmp/go-test.log
+          fi
+          exit "$status"
       - name: TypeScript / native Go horizon parity
-        run: npm run test:parity
+        run: |
+          set +e
+          npm run test:parity 2>&1 | tee /tmp/parity.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Horizon parity step failed::npm run test:parity exited with code $status"
+            node scripts/ci-failure-summary.mjs /tmp/parity.log
+          fi
+          exit "$status"
       - name: Vercel configuration (static checks)
         run: npm run vercel:check
+      # Guards the regression that made run 47527371032 fail before any job
+      # started: JavaScript-style `//` comments are not YAML comments, and the
+      # resulting parse error rejected the whole workflow file. Also asserts the
+      # five-job inventory and the SHA pins. Dependency-free, so it cannot itself
+      # break on an install problem.
+      - name: Workflow structure and pins (dependency-free)
+        run: node scripts/ci-workflow-check.mjs
 
   # CI-gated smoke test against the live dev stack: /api/health, /api/config,
-  // one Horizons query, one LOLA plan (dry run), imagery-layer availability.
-  // Runs against loopback fixtures only — no live NASA/JPL traffic.
+  # one Horizons query, one LOLA plan (dry run), imagery-layer availability.
+  # Runs against loopback fixtures only — no live NASA/JPL traffic.
   smoke-test:
     name: Live-endpoint smoke test (health, config, Horizons, LOLA, imagery)
     runs-on: ubuntu-latest
@@ -68,22 +96,24 @@ jobs:
         run: npm ci
       - name: Build the native API binary
         run: npm run build
-      - name: Start dev stack and run smoke test
+      # scripts/smoke-test.mjs is self-contained: it builds and starts the native
+      # API on --api-port, starts the Vite console on --web-port, waits for
+      # /api/config, runs the checks, and tears both down. The previous version of
+      # this step ALSO ran `npm run dev:full` on the same ports first, so the
+      # script's own API could not bind:
+      #   listen tcp 0.0.0.0:8000: bind: address already in use
+      # and it exited 1 even though every endpoint check had passed. Run the
+      # script only, and let it own the lifecycle.
+      - name: Run the smoke test against a freshly started dev stack
         run: |
-          npm run dev:full -- --api-port 8000 --web-port 5173 > /tmp/devfull-smoke.log 2>&1 &
-          DEVPID=$!
-          for i in $(seq 1 60); do
-            if curl -sf http://localhost:8000/api/config >/dev/null 2>&1; then
-              echo "dev stack up"; break
-            fi
-            sleep 2
-          done
-          curl -sf http://localhost:8000/api/config >/dev/null || (echo "dev stack failed"; cat /tmp/devfull-smoke.log; kill $DEVPID 2>/dev/null || true; exit 1)
-          node scripts/smoke-test.mjs --api-port 8000 --web-port 5173
-          SMOKE_STATUS=$?
-          kill $DEVPID 2>/dev/null || true
-          wait $DEVPID 2>/dev/null || true
-          exit $SMOKE_STATUS
+          set +e
+          node scripts/smoke-test.mjs --api-port 8000 --web-port 5173 2>&1 | tee /tmp/smoke.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Live-endpoint smoke test failed::node scripts/smoke-test.mjs exited with code $status"
+            node scripts/ci-failure-summary.mjs /tmp/smoke.log
+          fi
+          exit "$status"
 
   # Builds the real Vercel output with the official CLI (no credentials needed),
   # checks the generated routing table and EXECUTES the compiled Go function
@@ -174,7 +204,15 @@ jobs:
         env:
           CHANDRA_BROWSER_CI: '1'
           BASE_URL: http://localhost:5173/
-        run: npm run test:layout
+        run: |
+          set +e
+          npm run test:layout 2>&1 | tee /tmp/layout.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Responsive layout smoke exited with code $status"
+            node scripts/ci-failure-summary.mjs /tmp/layout.log
+          fi
+          exit "$status"
       - name: Run browser E2E
         env:
           CHANDRA_BROWSER_CI: '1'
@@ -187,17 +225,41 @@ jobs:
           # browsers. SCALE=3 stretches every wait in this suite without changing
           # any assertion.
           CHANDRA_E2E_TIMEOUT_SCALE: '3'
-        run: npm run test:browser
+        run: |
+          set +e
+          npm run test:browser 2>&1 | tee /tmp/browser.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Browser E2E exited with code $status"
+            node scripts/ci-failure-summary.mjs /tmp/browser.log
+          fi
+          exit "$status"
       - name: Run story tutorial E2E (personas A–E)
         env:
           CHANDRA_BROWSER_CI: '1'
           BASE_URL: http://localhost:5173/
-        run: npm run test:story
+        run: |
+          set +e
+          npm run test:story 2>&1 | tee /tmp/story.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Story tutorial E2E exited with code $status"
+            node scripts/ci-failure-summary.mjs /tmp/story.log
+          fi
+          exit "$status"
       - name: Run scientific-export E2E (v1.11 personas A–E)
         env:
           CHANDRA_BROWSER_CI: '1'
           BASE_URL: http://localhost:5173/
-        run: npm run test:exports
+        run: |
+          set +e
+          npm run test:exports 2>&1 | tee /tmp/exports.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Scientific-export E2E exited with code $status"
+            node scripts/ci-failure-summary.mjs /tmp/exports.log
+          fi
+          exit "$status"
       # Self-contained: builds dist/, starts its own native API against loopback fixture servers
       # (recorded JPL Horizons responses, a range-capable synthetic COG) and intercepts the NASA
       # imagery hosts in the browser. No live NASA/JPL traffic.
@@ -206,7 +268,15 @@ jobs:
       - name: Run data-feature E2E (Polar Map orientation and layers, Data Hub, Horizons verification, LOLA acquisition)
         env:
           CHANDRA_BROWSER_CI: '1'
-        run: npm run test:datahub
+        run: |
+          set +e
+          npm run test:datahub 2>&1 | tee /tmp/datahub.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Data-feature E2E exited with code $status"
+            node scripts/ci-failure-summary.mjs /tmp/datahub.log
+          fi
+          exit "$status"
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

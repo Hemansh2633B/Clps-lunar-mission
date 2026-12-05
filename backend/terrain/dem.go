@@ -39,8 +39,8 @@ type SourceInfo struct {
 	// LDEM_*_ERR companion grid over the acquired subset, certified only when
 	// the companion passed frame/datum validation against the DEM. Absent (0)
 	// when no companion grid was certified.
-	VerticalUncertaintyM        float64 `json:"vertical_uncertainty_m,omitempty"`
-	VerticalUncertaintyCertified bool   `json:"vertical_uncertainty_certified,omitempty"`
+	VerticalUncertaintyM         float64 `json:"vertical_uncertainty_m,omitempty"`
+	VerticalUncertaintyCertified bool    `json:"vertical_uncertainty_certified,omitempty"`
 }
 
 // DEM is an opened, validated elevation raster.

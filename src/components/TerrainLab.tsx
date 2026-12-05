@@ -440,7 +440,16 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
       if (seq !== buildSeqRef.current) return; // a newer request won
       setData(result);
       setHorizon(null);
-      setForm(f);
+      // Record the parameters that were actually built so the form reflects the
+      // model on screen — but ONLY when they differ. `f` is a fresh object on
+      // every call, so an unconditional setForm(f) would make `build` produce a
+      // new reference each time; because `build` is a dependency of the initial
+      // model effect below, that re-triggered the effect and looped
+      // ("Maximum update depth exceeded"). Comparing values keeps the form in
+      // sync without creating an identity churn.
+      setForm((prev) => (prev.latitude === f.latitude && prev.longitude === f.longitude
+        && prev.radius === f.radius && prev.quality === f.quality && prev.mode === f.mode
+        ? prev : f));
     } catch (err) {
       if (seq === buildSeqRef.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -448,11 +457,18 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
     }
   }, [form, backendOnline]);
 
+  // The initial model must be built exactly once when the backend status is
+  // known (and again only if that status changes), never on every render.
+  // `build` is intentionally excluded from the dependency list: it is
+  // re-created whenever `form` changes, which would rebuild the model while the
+  // user is still editing parameters. The live reference is held in a ref.
+  const buildRef = useRef(build);
+  buildRef.current = build;
   useEffect(() => {
     // Initial model so the lab is never an empty placeholder.
     // Prefer a configured real DEM; synthetic is a labeled fallback only when none is configured.
-    void build({ mode: backend?.dem_ready ? 'real' : 'synthetic' });
-  }, [backend, build]);
+    void buildRef.current({ mode: backend?.dem_ready ? 'real' : 'synthetic' });
+  }, [backend]);
 
   const computeHorizon = useCallback(async () => {
     if (!data) return;
