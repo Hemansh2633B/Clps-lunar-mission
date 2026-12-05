@@ -39,10 +39,31 @@ jobs:
         run: npm test
       - name: Geometry checks
         run: npm run test:geometry
+      # The step's exit code is preserved exactly (PIPESTATUS, no `|| true`), so
+      # this never turns a failure into a pass. It only re-emits the tail of the
+      # output as check-run annotations: action logs live in Azure blob storage,
+      # which is not reachable from every review environment, whereas annotations
+      # are served by the API.
       - name: Native backend (gofmt, vet, Go tests incl. Python-golden parity and Flask contract replay)
-        run: npm run test:go
+        run: |
+          set +e
+          npm run test:go 2>&1 | tee /tmp/go-test.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Go backend step failed::npm run test:go exited with code $status"
+            tail -n 30 /tmp/go-test.log | sed 's/^/::error::/'
+          fi
+          exit "$status"
       - name: TypeScript / native Go horizon parity
-        run: npm run test:parity
+        run: |
+          set +e
+          npm run test:parity 2>&1 | tee /tmp/parity.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Horizon parity step failed::npm run test:parity exited with code $status"
+            tail -n 30 /tmp/parity.log | sed 's/^/::error::/'
+          fi
+          exit "$status"
       - name: Vercel configuration (static checks)
         run: npm run vercel:check
       # Guards the regression that made run 47527371032 fail before any job
