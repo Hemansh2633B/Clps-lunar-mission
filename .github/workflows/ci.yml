@@ -202,7 +202,15 @@ jobs:
         env:
           CHANDRA_BROWSER_CI: '1'
           BASE_URL: http://localhost:5173/
-        run: npm run test:layout
+        run: |
+          set +e
+          npm run test:layout 2>&1 | tee /tmp/layout.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Responsive layout smoke exited with code $status"
+            tail -n 40 /tmp/layout.log | sed 's/^/::error::/'
+          fi
+          exit "$status"
       - name: Run browser E2E
         env:
           CHANDRA_BROWSER_CI: '1'
@@ -215,17 +223,41 @@ jobs:
           # browsers. SCALE=3 stretches every wait in this suite without changing
           # any assertion.
           CHANDRA_E2E_TIMEOUT_SCALE: '3'
-        run: npm run test:browser
+        run: |
+          set +e
+          npm run test:browser 2>&1 | tee /tmp/browser.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Browser E2E exited with code $status"
+            tail -n 40 /tmp/browser.log | sed 's/^/::error::/'
+          fi
+          exit "$status"
       - name: Run story tutorial E2E (personas A–E)
         env:
           CHANDRA_BROWSER_CI: '1'
           BASE_URL: http://localhost:5173/
-        run: npm run test:story
+        run: |
+          set +e
+          npm run test:story 2>&1 | tee /tmp/story.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Story tutorial E2E exited with code $status"
+            tail -n 40 /tmp/story.log | sed 's/^/::error::/'
+          fi
+          exit "$status"
       - name: Run scientific-export E2E (v1.11 personas A–E)
         env:
           CHANDRA_BROWSER_CI: '1'
           BASE_URL: http://localhost:5173/
-        run: npm run test:exports
+        run: |
+          set +e
+          npm run test:exports 2>&1 | tee /tmp/exports.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Scientific-export E2E exited with code $status"
+            tail -n 40 /tmp/exports.log | sed 's/^/::error::/'
+          fi
+          exit "$status"
       # Self-contained: builds dist/, starts its own native API against loopback fixture servers
       # (recorded JPL Horizons responses, a range-capable synthetic COG) and intercepts the NASA
       # imagery hosts in the browser. No live NASA/JPL traffic.
@@ -234,7 +266,15 @@ jobs:
       - name: Run data-feature E2E (Polar Map orientation and layers, Data Hub, Horizons verification, LOLA acquisition)
         env:
           CHANDRA_BROWSER_CI: '1'
-        run: npm run test:datahub
+        run: |
+          set +e
+          npm run test:datahub 2>&1 | tee /tmp/datahub.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Data-feature E2E exited with code $status"
+            tail -n 40 /tmp/datahub.log | sed 's/^/::error::/'
+          fi
+          exit "$status"
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
