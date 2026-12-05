@@ -36,6 +36,23 @@ const PATTERNS = [
   /cannot|expected .* but got|failed to/i,
 ];
 
+// Actionability detail (why a click never became possible) follows 'Call log:'.
+// Those lines are short and are the single most useful thing on a Playwright
+// timeout, so they are collected before any generic pattern.
+const callLog = [];
+{
+  const at = lines.findIndex((l) => /Call log:/.test(l));
+  if (at !== -1) {
+    for (const line of lines.slice(at + 1)) {
+      const t = line.trim();
+      if (!t) continue;
+      if (/^at\s/.test(t) || t.startsWith('}')) break;
+      callLog.push(t.slice(0, 300));
+      if (callLog.length >= 3) break;
+    }
+  }
+}
+
 const seen = new Set();
 const picked = [];
 const push = (line) => {
@@ -46,6 +63,8 @@ const push = (line) => {
   seen.add(trimmed);
   picked.push(trimmed);
 };
+
+for (const line of callLog) push(line);
 
 for (const pattern of PATTERNS) {
   for (const line of lines) {
