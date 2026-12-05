@@ -382,6 +382,17 @@ try {
   assert(await page.locator('text=ILLUSTRATIVE TERRAIN').count() > 0, 'illustrative provenance state shown');
 
   // UTC mission-start selector exists and drives a recompute (no stale results).
+  //
+  // The selector is part of the Mission timeline panel, which is COLLAPSED by
+  // default (App.tsx `timelineOpen` starts false). It was opened once earlier
+  // for the accessibility checks, but leaving the Space views re-renders the
+  // console and the panel is closed again, so it must be reopened here.
+  if (await page.locator('input[aria-label="Mission start date (UTC)"]').count() === 0) {
+    const toggle = page.getByRole('button', { name: 'Toggle timeline' });
+    assert(await toggle.getAttribute('aria-pressed') === 'false', 'timeline panel is collapsed after leaving Space views');
+    await toggle.click();
+  }
+  await page.getByLabel('Mission start date (UTC)').waitFor({ state: 'visible' });
   const startDate = page.getByLabel('Mission start date (UTC)');
   const startTime = page.getByLabel('Mission start time (UTC)');
   assert(await startDate.count() === 1, 'UTC mission-start date field present');
@@ -403,6 +414,10 @@ try {
   await tzPage.addInitScript(() => localStorage.setItem('chandra-onboarded-v1', '1'));
   await tzPage.goto(BASE, { waitUntil: 'load' });
   await tzPage.waitForSelector('.app-header .display');
+  // Same collapsed-timeline rule as the main page: the UTC start fields live in
+  // the Mission timeline panel, which starts closed.
+  await tzPage.getByRole('button', { name: 'Toggle timeline' }).click();
+  await tzPage.getByLabel('Mission start date (UTC)').waitFor({ state: 'visible' });
   await tzPage.getByLabel('Mission start date (UTC)').fill('2027-03-01');
   await tzPage.getByLabel('Mission start time (UTC)').fill('00:00');
   await tzPage.waitForSelector('text=How this score is computed', { timeout: 30000 * SCALE });
