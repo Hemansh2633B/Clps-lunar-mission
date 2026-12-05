@@ -333,12 +333,15 @@ try {
   await page.waitForFunction(() => window.__CHANDRA_PLANET__?.playing === false, null, { timeout: 5000 * SCALE });
   // Camera presets reposition the camera.
   //
-  // Scoped to the 3D viewer on purpose: the site catalogue also renders a
-  // "South pole" tab button, so an unscoped getByRole('button', {name: 'South
-  // pole'}) matches two elements and Playwright's strict mode rejects it. The
-  // preset under test is the one inside .planet-viewport.
+  // Scoped to the viewer PANEL, not the canvas: .planet-viewport is the WebGL
+  // mount div and does not contain the preset buttons, which live in the
+  // panel header (src/components/PlanetViewer.tsx). The scope is still required
+  // because the site catalogue renders its own "South pole" tab button, so an
+  // unscoped getByRole('button', { name: 'South pole', exact: true }) resolves
+  // to two elements and Playwright strict mode rejects the click.
   const camBefore = (await planetState()).camera;
-  const planetPreset = page.locator('.planet-viewport').getByRole('button', { name: 'South pole', exact: true });
+  const planetPanel = page.locator('.planet-view');
+  const planetPreset = planetPanel.getByRole('button', { name: 'South pole', exact: true });
   assert(await planetPreset.count() === 1, 'planet viewer exposes exactly one South-pole camera preset');
   await planetPreset.click();
   await page.waitForFunction((before) => JSON.stringify(window.__CHANDRA_PLANET__?.camera) !== before, JSON.stringify(camBefore), { timeout: 5000 * SCALE });
