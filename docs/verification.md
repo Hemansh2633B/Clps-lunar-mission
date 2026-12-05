@@ -91,10 +91,12 @@ for this verification only — **no dependency was added** to `package.json`,
 | 47550660609 | `de62056` | same step, deeper: **`acq-1`** — the dataset-id defect |
 | **47551845020** | `aa23a29` | **SUCCESS — all five jobs**: quality ✓ · vercel-build ✓ · smoke-test ✓ · browser ✓ (**every step**: layout, browser E2E, story, exports, datahub) · `spice-validation` skipped by design off `main` |
 | **47552626551** | `21e953a` | **SUCCESS** — same tree plus the governance §12/§13 rewrite; confirms the docs commit did not disturb the tree |
+| **47553688699 (PR #17, pull_request)** | `011300a` | **all five checks green, SPICE included**: quality ✓ (1m27s) · smoke-test ✓ (50s) · vercel-build ✓ (1m1s) · browser ✓ (7m17s, every step) · **spice-validation ✓ (20s)** — kernels fetched from the checksummed mirrors and the kernel-gated frame tests executed, not skipped, because a pull request triggers that job |
 
-`spice-validation` is skipped on this branch by the workflow's own condition, so
-this record does **not** claim SPICE validation passed. It remains green on
-`main` and on pull requests, where kernels are fetched.
+`spice-validation` is skipped on `arena/**` push runs by the workflow's own
+condition, so those rows do **not** claim SPICE validation. It *did* run for
+real on PR #17 (last row), where the job fetches kernels and executes the
+kernel-gated frame tests.
 
 ### Limits of this evidence
 
