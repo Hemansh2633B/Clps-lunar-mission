@@ -352,6 +352,13 @@ try {
     assert(await page.locator('.story-suggestion').count() === 0, 'C: no repeated suggestion');
     assert(await page.locator('[data-tour="story-launch"]').innerText().then((t) => /Resume briefing/.test(t)), 'C: launcher offers Resume');
     assert(await page.locator('.site-item.selected', { hasText: 'Connecting Ridge' }).count() > 0, 'C: training site restored after refresh');
+    // The restored slip value lives in the Mission timeline panel, which the app
+    // deliberately does NOT force open on reload (asserted immediately above).
+    // Read it the way a user would: open the panel first. Without this the
+    // locator resolves to nothing and the check times out rather than testing
+    // the persisted value it is about.
+    await page.getByRole('button', { name: 'Toggle timeline' }).click();
+    await page.locator('[data-tour="slip"]').waitFor({ state: 'visible' });
     assert(await page.locator('[data-tour="slip"]').inputValue() === '14', 'C: ch5 slip restored exactly');
     await startFromLauncher(page);
     assert((await title(page)).includes('The slip'), 'C: resumed at ch5');

@@ -378,3 +378,53 @@ NOT RUN, not as passing. Neither is affected by the workflow-comment change.
 | `npm run build` | **PASS** (8.1 s) |
 | `npm run test:go` / `npm run test:parity` | **NOT RUN** — no Go toolchain in this environment |
 | Full GitHub Actions run of the repair commit | recorded in the PR description once the push completes |
+
+## 13. Failure chain discovered after the parse repair (2026-12-05)
+
+Fixing the YAML parse error did not make CI green. It made CI *run*, which then
+exposed a chain of pre-existing failures that the parse error had been masking.
+This section records each one, its real root cause, and its resolution. Every
+entry below was diagnosed from an actual GitHub Actions run and, where the
+environment allowed, reproduced locally.
+
+| # | Job | Symptom after the parse fix | Root cause | Resolution |
+|---|---|---|---|---|
+| 1 | `quality` | `npm test` failed: "known categories and labelled enums" | `backend/catalog/catalogue.json` card `lola-ldem-companions` carried `availability: "ingested"` and a free-text `integration` sentence. Neither is a declared union member, so the Data Hub rendered a blank chip. | Data corrected (`remote-range`, new declared `terrain-uncertainty` integration) plus a regression test that pins the data's member set to the declared union set. |
+| 2 | `quality` | `gofmt needs to be run on: backend/terrain/dem.go backend/lola/lola.go` | `dem.go` added two struct fields below a comment without re-aligning the run; `lola.go` had lost closing-brace indentation and had misaligned map-literal keys. | Formatted with a real gofmt. Proven whitespace-only: the files are byte-identical after deleting every space and tab. All 34 Go files verified clean. |
+| 3 | `browser` | `ASSERT FAILED: timeline chart has a text alternative` | The timeline panel is collapsed by default; the chart and its labelled scrubber genuinely are not in the DOM at load. | The test opens the panel through the labelled toggle and asserts the stronger sequence: collapsed → `aria-pressed` false → click → `aria-pressed` true → chart label → one labelled scrubber. Assertions added, none removed. |
+| 4 | `browser` | `ASSERT FAILED: surface inspection pins` | A fixed 200 ms sleep raced the post-click raycast on a software renderer. | Waits for the panel to be visible and for its text to read `PINNED` (SCALE-aware), then runs the unchanged assertion. |
+| 5 | `smoke-test` | `API exited with code 1 ... bind: address already in use` | The step pre-started `npm run dev:full` on ports 8000/5173, then ran `scripts/smoke-test.mjs`, which **by design** starts its own API and dev server on the same ports. Every endpoint check had passed first. | The step now runs the script alone and lets it own the server lifecycle. |
+| 6 | `browser` | `Maximum update depth exceeded` (page error, caught by the console-error gate) | `TerrainLab.build()` ended with `setForm(f)` where `f` is a fresh object each call, and the initial-model `useEffect` listed `build` as a dependency. Each build created a new `build` identity, re-running the effect. | `setForm` returns the previous state when the built parameters are unchanged, and the initial-model effect depends on `backend` only, calling the latest `build` through a ref. |
+| 7 | `browser` | `strict mode violation: getByRole('button', {name:'South pole'}) resolved to 2 elements` | The site catalogue's "South pole" tab and the Planet viewer's "South pole" camera preset share the same accessible name. | The preset locator is scoped to `.planet-view` (the viewer panel, not the WebGL mount div — verified locally: 2 unscoped, 1 scoped) and asserts the count is 1. |
+| 8 | `browser` | `locator.click: Timeout ... waiting for getByRole('button', {name:'all'})` | The catalogue renders exactly three tabs (`South pole`, `2024 Regions`, `Custom`); a button named "all" has never existed. | Clicks the real `South pole` tab, scoped to `.site-rail`, and asserts the polar list is restored (12 sites, Malapert Massif present). |
+| 9 | `browser` | `locator.fill: Timeout ... getByLabel('Mission start date (UTC)')` | The UTC start date/time inputs live in the collapsed timeline panel, and the panel closes again after the Space views re-render the console. | Both places (main page and the second timezone context) open the panel first and wait for the field, asserting it really was collapsed beforehand. |
+| 10 | `story` | `locator.evaluate: Timeout ... [data-tour="slip"]` | Product defect: chapters 2 and 5 spotlight `scrubber`/`slip`, both inside the collapsed timeline, and nothing opened it — the learner had to guess. | `App.tsx` now auto-opens the timeline for an active chapter whose target is `scrubber` or `slip`. It only auto-opens, never auto-closes, and changes no chapter content. |
+
+Rules applied throughout, and worth preserving:
+
+- **No assertion was deleted or relaxed.** Where a test was wrong about the
+  product, the assertion was replaced with a stronger one that encodes the real
+  behaviour (entries 3, 8). Where the product was wrong, the product was fixed
+  (entries 5, 6, 10).
+- **Diagnosability is part of the contract.** Action logs live in Azure blob
+  storage, which is not reachable from every review environment, and GitHub
+  shows at most ~10 annotations per step. Every failing gate now tees its log
+  and calls `scripts/ci-failure-summary.mjs`, which emits the failing
+  assertion, the Playwright actionability call log, and Go failure lines — a few
+  annotations that actually explain the failure. The step exit code is always
+  propagated verbatim through `PIPESTATUS`; the summariser never changes it.
+
+### 13.1 Environment limits on this verification
+
+The sandbox used for this work has **no Go toolchain** (`go`/`gofmt` absent, and
+the host is not routable), so `npm run test:go` and `npm run test:parity` could
+not be executed locally; their real result is the one CI reports. `gofmt` was
+therefore applied with a real gofmt build (the `@wasm-fmt/gofmt` package)
+installed in a scratch directory that was deleted afterwards — it was never
+added to `package.json`, `package-lock.json`, or CI.
+
+Playwright's own Chromium CDN is also unreachable, so the browser suites were
+exercised locally through the repository's documented fallback
+(`@sparticuz/chromium`). Steps that require the native Go API cannot pass in
+this sandbox (the dev API cannot start), which is why the definitive browser
+verdict is the CI run, not the local one.
