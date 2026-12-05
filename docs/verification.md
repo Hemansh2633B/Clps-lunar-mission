@@ -93,7 +93,7 @@ for this verification only — **no dependency was added** to `package.json`,
 | **47552626551** | `21e953a` | **SUCCESS** — same tree plus the governance §12/§13 rewrite; confirms the docs commit did not disturb the tree |
 | **47553688699 (PR #17, pull_request)** | `011300a` | **all five checks green, SPICE included**: quality ✓ (1m27s) · smoke-test ✓ (50s) · vercel-build ✓ (1m1s) · browser ✓ (7m17s, every step) · **spice-validation ✓ (20s)** — kernels fetched from the checksummed mirrors and the kernel-gated frame tests executed, not skipped, because a pull request triggers that job |
 | 47554518357 (PR #17, push) | `0033744` | all five green again (browser 6m2s) |
-| **47555162722 (PR #17, final tree)** | `d2a8ad2`-era head | **all five green**: quality ✓ (1m39s) · smoke-test ✓ (40s) · vercel-build ✓ (58s) · browser ✓ (6m57s) · spice-validation ✓ (24s) |
+| **47555162722 (PR #17)** | `ce5faf8` | **all five green**: quality ✓ (1m39s) · smoke-test ✓ (40s) · vercel-build ✓ (58s) · browser ✓ (6m57s) · spice-validation ✓ (24s) |
 
 `spice-validation` is skipped on `arena/**` push runs by the workflow's own
 condition, so those rows do **not** claim SPICE validation. It *did* run for
