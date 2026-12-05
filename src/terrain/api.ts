@@ -50,15 +50,65 @@ const post = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Cont
 
 interface TerrainRequest { latitude: number; longitude: number; radius_km: number; quality: TerrainQuality; mode: TerrainMode; dataset_id?: string }
 
+const terrainCache = new Map<string, Promise<TerrainData>>();
+const horizonCache = new Map<string, Promise<HorizonMask>>();
+let datasetsCache: Promise<DatasetsResponse> | null = null;
+let sourcesCache: Promise<SourcesResponse> | null = null;
+
+function cacheKey(body: TerrainRequest & { az_step_deg?: number; eye_height_m?: number }): string {
+  return JSON.stringify(body);
+}
+
 export const terrainApi = {
   config: () => request<TerrainConfig>('/api/config'),
   examples: () => request<{ examples: TerrainExample[] }>('/api/examples'),
-  terrain: (body: TerrainRequest) => request<TerrainData>('/api/terrain', post(body)),
-  horizon: (body: TerrainRequest & { az_step_deg?: number; eye_height_m?: number }) => request<HorizonMask>('/api/horizon', post(body)),
+  terrain: (body: TerrainRequest) => {
+    const key = cacheKey(body);
+    let hit = terrainCache.get(key);
+    if (!hit) {
+      hit = request<TerrainData>('/api/terrain', post(body)).catch((err) => {
+        terrainCache.delete(key);
+        throw err;
+      });
+      terrainCache.set(key, hit);
+    }
+    return hit;
+  },
+  horizon: (body: TerrainRequest & { az_step_deg?: number; eye_height_m?: number }) => {
+    const key = cacheKey(body);
+    let hit = horizonCache.get(key);
+    if (!hit) {
+      hit = request<HorizonMask>('/api/horizon', post(body)).catch((err) => {
+        horizonCache.delete(key);
+        throw err;
+      });
+      horizonCache.set(key, hit);
+    }
+    return hit;
+  },
   /** Data Hub catalogue plus what this deployment can actually do. */
-  sources: () => request<SourcesResponse>('/api/sources', undefined, 20_000),
+  sources: () => {
+    if (!sourcesCache) {
+      sourcesCache = request<SourcesResponse>('/api/sources', undefined, 20_000).catch((err) => {
+        sourcesCache = null;
+        throw err;
+      });
+    }
+    return sourcesCache;
+  },
   /** Configured DEM and acquired subsets. */
-  datasets: () => request<DatasetsResponse>('/api/datasets', undefined, 30_000),
+  datasets: () => {
+    if (!datasetsCache) {
+      datasetsCache = request<DatasetsResponse>('/api/datasets', undefined, 30_000).catch((err) => {
+        datasetsCache = null;
+        throw err;
+      });
+    }
+    return datasetsCache;
+  },
+  invalidateDatasetsCache: () => {
+    datasetsCache = null;
+  },
   metadata: (datasetId: string) => request<DatasetMetadata>(`/api/terrain/metadata?dataset_id=${encodeURIComponent(datasetId)}`, undefined, 30_000),
   /** Plan (dry_run) or download a bounded LOLA subset. Product ids only — the backend never accepts a URL. */
   acquire: (body: { product_id: string; latitude: number; longitude: number; radius_km: number; dry_run: boolean }) =>

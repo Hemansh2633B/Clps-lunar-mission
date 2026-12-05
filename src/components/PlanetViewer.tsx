@@ -70,8 +70,19 @@ export function PlanetViewer({ sites, selectedId, onSelect, timeMs, onTime, mode
     const mount = mountRef.current;
     if (!mount) return;
     let renderer: THREE.WebGLRenderer;
-    try { renderer = new THREE.WebGLRenderer({ antialias: true }); }
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default', failIfMajorPerformanceCaveat: false });
+    }
     catch { setWebglError('WebGL is unavailable in this browser.'); return; }
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglError('WebGL context was lost. Attempting to restore…');
+    };
+    const onContextRestored = () => {
+      setWebglError(null);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;

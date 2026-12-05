@@ -131,11 +131,20 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
     if (!container) return;
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power', failIfMajorPerformanceCaveat: false });
     } catch {
       setWebglError('WebGL is unavailable. Enable hardware acceleration or use a browser with WebGL2 support.');
       return;
     }
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglError('WebGL context was lost. Attempting to restore…');
+    };
+    const onContextRestored = () => {
+      setWebglError(null);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.setClearColor(0x090b0e);
     container.prepend(renderer.domElement);
