@@ -92,10 +92,23 @@ try {
 
   // Accessibility: the visual charts expose text alternatives (not visual/color-only),
   // and the time scrubber is a labelled, keyboard-operable slider.
+  //
+  // The timeline scrubber is a COLLAPSED panel by default (`timelineOpen` starts
+  // false in App.tsx), so it must be opened before its chart and slider exist in
+  // the DOM. Asserting its absence at load would have tested the default view
+  // state, not accessibility — open it explicitly with the labelled toggle and
+  // check the toggle reports the new state.
   assert(await page.locator('svg[aria-label*="Local horizon panorama"]').count() > 0, 'panorama chart has a text alternative');
-  assert(await page.locator('svg[aria-label*="Mission"]').count() > 0, 'timeline chart has a text alternative');
   assert(await page.locator('canvas[aria-label*="Stereographic map"]').count() > 0, 'polar map has a text alternative');
+  assert(await page.locator('svg[aria-label*="Mission"]').count() === 0, 'timeline panel starts collapsed');
+  const timelineToggle = page.getByRole('button', { name: 'Toggle timeline' });
+  assert(await timelineToggle.getAttribute('aria-pressed') === 'false', 'timeline toggle reports collapsed');
+  await timelineToggle.click();
+  await page.waitForSelector('svg[aria-label*="Mission"]');
+  assert(await timelineToggle.getAttribute('aria-pressed') === 'true', 'timeline toggle reports expanded');
+  assert(await page.locator('svg[aria-label*="Mission"]').count() > 0, 'timeline chart has a text alternative');
   assert(await page.getByLabel('Mission time scrubber').count() === 1, 'time scrubber is labelled + keyboard-operable');
+  await shot(page, '01c-timeline');
 
   // Challenge scope (South Pole): the catalog shows polar/artemis/custom tabs.
   // Near-side reference sites (Apollo 11, Chang'e 4) are intentionally out of
