@@ -648,6 +648,8 @@ func (s *server) acquire(r *http.Request) (any, error) {
 
 	// Full acquisition runs asynchronously so the frontend can observe download
 	// progress via the SSE events endpoint and cancel by dropping the connection.
+	// `id` identifies the acquisition stream; the dataset id is derived from the
+	// subset content once it is known (see datasetIDFor).
 	id := s.nextAcquisitionID()
 	state := &acquisitionState{status: "running", done: make(chan struct{})}
 	// Use an independent context (not tied to the POST request) so the acquisition
@@ -685,23 +687,28 @@ func (s *server) acquire(r *http.Request) (any, error) {
 			"nominal_resolution_m": strconv.FormatFloat(opts.Product.NominalResolutionM, 'f', -1, 64),
 			"coverage_note":        opts.Product.CoverageNote, "provider": opts.Product.Provider,
 		}
+		// The dataset id is content-derived (product + subset checksum), so a
+		// re-acquisition of the same window overwrites its own record instead of
+		// minting a duplicate, and an id can never be reused for different bytes
+		// (process-local counters used to collide with persisted `acq-N` records).
+		dsID := datasetIDFor(opts.Product, sub.SHA256)
 		// Persist to the store before publishing the result.
-		if perr := s.o.Store.Put(ctx, "datasets/"+id+".tif", sub.TIFF); perr != nil {
+		if perr := s.o.Store.Put(ctx, "datasets/"+dsID+".tif", sub.TIFF); perr != nil {
 			state.err = fmt.Errorf("dataset store: %w", perr)
 			state.status = "error"
 			state.mu.Unlock()
 			return
 		}
 		cfg, _ := json.MarshalIndent(sub.Config, "", "  ")
-		if perr := s.o.Store.Put(ctx, "datasets/"+id+".json", cfg); perr != nil {
-			s.o.Store.Delete(ctx, "datasets/"+id+".tif") // never leave a raster without its provenance
+		if perr := s.o.Store.Put(ctx, "datasets/"+dsID+".json", cfg); perr != nil {
+			s.o.Store.Delete(ctx, "datasets/"+dsID+".tif") // never leave a raster without its provenance
 			state.err = fmt.Errorf("dataset store: %w", perr)
 			state.status = "error"
 			state.mu.Unlock()
 			return
 		}
 		// The store write is durable now: describe() can read it back.
-		entry := s.describe(id, "acquired")
+		entry := s.describe(dsID, "acquired")
 		state.result = map[string]any{"dry_run": false, "dataset": entry, "plan": sub.Plan, "product": product, "sha256": sub.SHA256,
 			"bytes": len(sub.TIFF), "config": sub.Config, "storage": map[string]any{"kind": s.o.Store.Kind(), "persistent": s.o.Store.Persistent()}}
 		state.status = "done"
@@ -709,6 +716,16 @@ func (s *server) acquire(r *http.Request) (any, error) {
 	}()
 
 	return &statusResponse{Body: map[string]any{"acquisition_id": id, "status": "started"}, Status: http.StatusAccepted}, nil
+}
+
+// datasetIDFor derives a dataset id from the product and the subset checksum.
+// The product prefix keeps ids readable and satisfies the dataset path
+// allowlist; the checksum makes them stable and content-addressed.
+func datasetIDFor(p lola.Product, sha256 string) string {
+	if len(sha256) < 12 {
+		return p.ID
+	}
+	return p.ID + "-" + sha256[:12]
 }
 
 // nextAcquisitionID returns a monotonically increasing acquisition identifier.
