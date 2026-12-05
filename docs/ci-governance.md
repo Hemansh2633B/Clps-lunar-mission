@@ -216,9 +216,13 @@ npm run test:story
 npm run test:exports
 ```
 
-**Owner checklist** (replaces item 3 of §7): require the four check names
-above. The repository rename, description and branch protection remain owner
-actions; they were not re-attempted in v1.12.
+**Owner checklist** (replaces item 3 of §7): require the **five** check names
+from §10 — the four in this section plus
+`Live-endpoint smoke test (health, config, Horizons, LOLA, imagery)`, which
+v1.12's CI does not yet gate on. The repository rename, description and branch
+protection remain owner actions; they were not attempted in v1.12 and the
+2026-12-05 repair did not attempt them either (§14 records what the repair
+*could* and *could not* do from the sandbox).
 
 ## 9. Far-side analysis branch CI verification (2026-11-21)
 
@@ -450,3 +454,33 @@ than any local one:
 - `npm run test:exports` persona E and the `datahub` step need the native API.
   The local runs validated the A–D prefix for exports; CI validated the whole
   step after the content-addressed dataset id landed (entry 16).
+
+## 14. Owner actions: what this repair could and could not do (2026-12-05)
+
+Section 8 and the standing note in `docs/known-issues.md` list three owner
+actions: rename the repository, set its description, and enable branch
+protection with the exact CI check names. Those were re-examined here rather
+than assumed outstanding.
+
+| Action | Attempted here? | Result |
+|---|---|---|
+| Rename `Clps-lunar-mission` → `chandra` | **No** | Not attempted: renaming the repository changes the remote URL this session is authenticated against, and the branch protection/rulesets that reference the old name would need re-checking from a browser session. Left as an owner action by choice, not by inability. |
+| Repository description | **No** | Currently `keep working ` (trailing space). Cosmetic; changing product metadata was outside the CI-repair scope and is not reviewable as a code change. |
+| Branch protection on `main` | **No** | `GET /repos/…/branches/main/protection` returns **403 "Resource not accessible by integration"** for this session's token. The protection state could not even be *read*, so nothing is claimed about it. This is a token-scope limit, not a repository-permission limit (`permissions.admin` is true). |
+
+The exact check names to configure when protection is enabled are the five
+strings in the §10 table, verbatim:
+
+```
+Typecheck · build · unit · geometry · native backend · parity
+Live-endpoint smoke test (health, config, Horizons, LOLA, imagery)
+Vercel build output (Go function executed locally)
+Browser E2E (mission · terrain · space · onboarding · data hub)
+Independent SPICE validation (fetched kernels)
+```
+
+Note the distinction: `quality`, `smoke-test`, `vercel-build`, `browser` and
+`spice-validation` are the *job ids* used by `needs:`; branch protection matches
+the *names* above. **Do not** require `Independent SPICE validation` on
+`arena/**` pushes — the workflow skips it there by design, and
+required-but-skipped checks block merges.
