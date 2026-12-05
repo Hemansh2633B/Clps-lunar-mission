@@ -440,9 +440,9 @@
    "usage_terms": null,
    "documentation_url": "https://pgda.gsfc.nasa.gov/products/90",
    "access_url": "https://pgda.gsfc.nasa.gov/products/90",
-   "availability": "ingested",
+   "availability": "remote-range",
    "data_kind": "elevation-derived",
-   "integration": "LDEM_*_ERR companion grid read via bounded HTTP range reads; certified only when frame/datum/CRS match the main DEM",
+   "integration": "terrain-uncertainty",
    "verification": "Listed on the product page inspected 2026-11-14; ingested by CHANDRA — companion grid is validated against the DEM's MOON_ME/DE421 frame, 1737.4 km datum radius and projected lunar CRS before per-cell vertical uncertainty is certified.",
    "notes": "LDEM_*_ERR (surface-height error, m) is the authoritative vertical-uncertainty source. Certified only when the companion grid passes frame/datum validation; otherwise vertical uncertainty is reported as not certified and acquisition still succeeds."
   },

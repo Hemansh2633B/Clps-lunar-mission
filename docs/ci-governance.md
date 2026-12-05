@@ -1,23 +1,27 @@
 # CI governance · CHANDRA
 
-**Last verified:** 2026-11-21. The v1.12 Go CI contract is recorded in §8;
-the v1.13 branch-push result is recorded in §9. Historical sections are kept
-for context, but §8 is authoritative for current checks and local commands.
-This document records the CI contract, verified action pins, and owner
-configuration actions. Claims here are limited to what was actually verified
-via GitHub Actions and the GitHub API.
+**Last verified:** 2026-12-05. The current five-job CI contract is recorded in
+**§10**, which supersedes §8. §9 records the last branch-push result observed
+before the workflow parse failure. Historical sections are kept for context, but
+§10 is authoritative for the current job inventory, check names and local
+commands. This document records the CI contract, verified action pins, and owner
+configuration actions. Claims here are limited to what was actually verified via
+GitHub Actions and the GitHub API.
 
 ## 1. Required checks (owner action needed)
 
-The current workflow defines four jobs. For pull requests to `main`, the owner
-should require **all four** by their exact check names (also listed in §8):
+The current workflow defines **five** jobs. For pull requests to `main`, the
+owner should require **all five** by their exact check names (also listed in §10):
 
 1. `Typecheck · build · unit · geometry · native backend · parity`
-2. `Vercel build output (Go function executed locally)`
-3. `Browser E2E (mission · terrain · space · onboarding · data hub)` — includes
+2. `Live-endpoint smoke test (health, config, Horizons, LOLA, imagery)` —
+   starts the dev stack, then exercises `/api/health`, `/api/config`, one
+   Horizons query, one LOLA dry-run plan and imagery-layer availability.
+3. `Vercel build output (Go function executed locally)`
+4. `Browser E2E (mission · terrain · space · onboarding · data hub)` — includes
    the responsive layout smoke plus planner, tutorial, scientific-export, and
    data-feature Playwright suites.
-4. `Independent SPICE validation (fetched kernels)` — runs on pull requests,
+5. `Independent SPICE validation (fetched kernels)` — runs on pull requests,
    manual dispatches, and pushes to `main`; it is intentionally skipped on
    pushes to non-main branches.
 
@@ -232,3 +236,145 @@ metadata and export changes. Results:
   condition**, as expected for a push to a non-main feature branch. This run
   does not count SPICE validation as passed.
 
+
+## 10. The five-job CI contract (current, 2026-12-05)
+
+§10 supersedes §8's four-job list. The workflow at `.github/workflows/ci.yml`
+defines exactly five jobs. Job **IDs** (used by `needs:`) differ from the
+**check names** branch protection references, so both are listed.
+
+| # | Job id | Exact check name | Depends on | Python? | Triggers |
+|---|---|---|---|---|---|
+| 1 | `quality` | `Typecheck · build · unit · geometry · native backend · parity` | — | no | all |
+| 2 | `smoke-test` | `Live-endpoint smoke test (health, config, Horizons, LOLA, imagery)` | `quality` | no | all |
+| 3 | `vercel-build` | `Vercel build output (Go function executed locally)` | — | no | all |
+| 4 | `spice-validation` | `Independent SPICE validation (fetched kernels)` | — | **yes** (only job) | PR, dispatch, push→`main` |
+| 5 | `browser` | `Browser E2E (mission · terrain · space · onboarding · data hub)` | — | no | all |
+
+### 10.1 Workflow triggers and permissions
+
+- `on.push.branches`: `main` and `arena/**`. A push to any other branch
+  (`feat/…`, `chore/…`) does **not** trigger CI; that work is validated by
+  opening a pull request targeting `main`.
+- `on.pull_request.branches`: `main`.
+- `on.workflow_dispatch`: available for manual runs.
+- `permissions: contents: read` only. No job writes to the repository; the SPICE
+  job reads kernels from public GitHub mirrors using the run-scoped
+  `github.token` (passed as `GH_TOKEN` for `fetch_spice_kernels.py`).
+- No `concurrency:` group is defined. Two pushes to the same PR therefore run
+  two full workflow instances; this is deliberate (no cancelled evidence) and
+  costs runner minutes — a change here must be recorded in this document.
+
+### 10.2 Job conditions
+
+Only `spice-validation` is conditional:
+
+```yaml
+if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+```
+
+Consequence, and it is a real gap rather than a nicety: on a push to an
+`arena/**` branch the SPICE job is **skipped**, which GitHub renders as a neutral
+check rather than a red one. A skipped SPICE job is never a passed SPICE job.
+PR runs and `main` runs do execute it. §9 records a branch-push run where this
+job was skipped; that run did not validate SPICE.
+
+`smoke-test` declares `needs: quality`, so a failing quality job skips the smoke
+test rather than running it against a broken build. The other three jobs are
+independent and run in parallel.
+
+### 10.3 What the `quality` job runs, in order
+
+1. `npm ci`
+2. `npm run typecheck`
+3. `npm run build`
+4. `npm test` (vitest)
+5. `npm run test:geometry`
+6. `npm run test:go` (gofmt, `go vet`, Go tests)
+7. `npm run test:parity` (TypeScript ↔ native Go horizon parity)
+8. `npm run vercel:check` (static configuration checks)
+9. `node scripts/ci-workflow-check.mjs` (dependency-free workflow guard — §11)
+
+### 10.4 The 2026-12-05 workflow parse failure (root cause)
+
+Run
+[47527371032](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47527371032)
+on `main` failed with *"This run likely failed because of a workflow file issue"*
+and produced **zero jobs**.
+
+**Root cause.** Two JavaScript-style comments were introduced inside the
+`jobs:` block, immediately above `smoke-test:`:
+
+```yaml
+  # CI-gated smoke test against the live dev stack: /api/health, /api/config,
+  // one Horizons query, one LOLA plan (dry run), imagery-layer availability.
+  // Runs against loopback fixtures only — no live NASA/JPL traffic.
+```
+
+YAML recognises only `#` as a comment introducer. `//` is not a comment, so the
+parser read line 50 as a mapping key and reported
+`could not find expected ':'` at line 51. GitHub rejects the **entire** workflow
+file in that case; it is not a per-job error, so every check silently disappears
+from the PR rather than failing.
+
+**Repair.** Both lines were changed to `#`; no job, step, condition, trigger or
+permission was altered. Verified with a YAML parser and with the new guard.
+
+**Prevention.** The `quality` job now runs `scripts/ci-workflow-check.mjs`
+(§11), which fails on `//`-as-comment, tab indentation, duplicate top-level
+keys, unpinned `uses:` refs, and any drift from the five-job inventory and check
+names in §10.
+
+### 10.5 Second `quality`-job failure found at the same commit (catalogue drift)
+
+Fixing the workflow exposed a genuine, pre-existing test failure that the parse
+error had been masking: `tests/data-hub.test.ts` failed its "known categories and
+labelled enums" case because the `lola-ldem-companions` card in
+`backend/catalog/catalogue.json` carried `availability: "ingested"` and a
+free-text `integration` sentence. Neither was a declared union member, so
+`AVAILABILITY_LABEL[s.availability]` was `undefined`.
+
+This was a data/label defect, not a test defect: the card appeared in the Data
+Hub with a blank availability chip. It was corrected as
+`availability: "remote-range"` (the ERR companion grid is read by bounded HTTP
+range requests from PGDA; no local copy exists) and a new declared
+`terrain-uncertainty` integration category. A regression test now asserts the
+data file's member set equals the declared union set, so this class of drift
+cannot return silently.
+
+## 11. Workflow guard (`scripts/ci-workflow-check.mjs`)
+
+A dependency-free Node script, deliberately not built on a YAML library so it
+cannot fail for install reasons. It enforces only invariants that are always
+wrong, never style:
+
+| Check | Why |
+|---|---|
+| `//` used as a comment | The exact defect that broke run 47527371032. |
+| Tab indentation | YAML forbids tabs as indentation. |
+| Duplicate top-level keys | Silent last-wins override of `on:`/`jobs:`. |
+| `uses:` not pinned to a 40-hex SHA | Non-reproducible CI; supply-chain risk. |
+| Missing/extra job in the five-job list | Branch protection references exact names; a renamed job silently un-gates a merge. |
+| Missing `permissions:` block | Least privilege is part of the contract. |
+
+It prints a non-fatal `note:` for a pin without a version comment. Run it
+locally with `npm run ci:check`.
+
+## 12. Local verification of this CI repair (executed 2026-12-05)
+
+Environment: Linux sandbox, Node 22, npm 10. **No Go toolchain** was available
+(no `go`, `gofmt`, and no route to `go.dev`), so `npm run test:go` and
+`npm run test:parity` **could not be executed here** and are reported as
+NOT RUN, not as passing. Neither is affected by the workflow-comment change.
+
+| Command | Result |
+|---|---|
+| `python3 -c "yaml.safe_load(…)"` on both workflows | parsed before repair: **FAIL** (`line 50/51`); after: **PASS** |
+| `npm run ci:check` | **PASS** (2 files) |
+| `npm run ci:check` with one `//` comment re-inserted | **FAIL as intended** (exit 1) — the guard demonstrably catches the regression |
+| `npm run typecheck` | **PASS** |
+| `npm test` | **PASS** — 41 files, 407 tests, after the catalogue fix (405 before it, 1 failing) |
+| `npm run test:geometry` | **PASS** |
+| `npm run build` | **PASS** (8.1 s) |
+| `npm run test:go` / `npm run test:parity` | **NOT RUN** — no Go toolchain in this environment |
+| Full GitHub Actions run of the repair commit | recorded in the PR description once the push completes |

@@ -45,10 +45,17 @@ jobs:
         run: npm run test:parity
       - name: Vercel configuration (static checks)
         run: npm run vercel:check
+      # Guards the regression that made run 47527371032 fail before any job
+      # started: JavaScript-style `//` comments are not YAML comments, and the
+      # resulting parse error rejected the whole workflow file. Also asserts the
+      # five-job inventory and the SHA pins. Dependency-free, so it cannot itself
+      # break on an install problem.
+      - name: Workflow structure and pins (dependency-free)
+        run: node scripts/ci-workflow-check.mjs
 
   # CI-gated smoke test against the live dev stack: /api/health, /api/config,
-  // one Horizons query, one LOLA plan (dry run), imagery-layer availability.
-  // Runs against loopback fixtures only — no live NASA/JPL traffic.
+  # one Horizons query, one LOLA plan (dry run), imagery-layer availability.
+  # Runs against loopback fixtures only — no live NASA/JPL traffic.
   smoke-test:
     name: Live-endpoint smoke test (health, config, Horizons, LOLA, imagery)
     runs-on: ubuntu-latest

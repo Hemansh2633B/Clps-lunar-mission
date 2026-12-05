@@ -12,7 +12,24 @@ import type { MapLayerSpec } from '../map/polarProjection';
 
 export type SourceCategory = 'imagery' | 'dem' | 'terrain' | 'lighting' | 'ephemeris' | 'mission' | 'provenance';
 export type SourceAvailability = 'bundled' | 'link-out' | 'live-backend' | 'live-remote' | 'remote-range';
-export type SourceIntegration = 'acquire' | 'engine' | 'link-out' | 'polar-map-layer' | 'site-catalogue' | 'tests' | 'verification';
+export type SourceIntegration = 'acquire' | 'engine' | 'link-out' | 'polar-map-layer' | 'site-catalogue' | 'terrain-uncertainty' | 'tests' | 'verification';
+
+/**
+ * The JSON catalogue is the single source of truth, so these tuples exist to make
+ * drift between the data file and the declared unions a COMPILE-TIME error instead
+ * of a runtime test failure: `satisfies` rejects a literal the union lacks, and
+ * `satisfies (...)[number]` rejects a union member the tuple omits. (A bare
+ * `Record<Union, string>` map does not, because an object type is not subject to
+ * excess-property checks through its declared annotation.) Regression: the
+ * `lola-ldem-companions` card shipped `availability: "ingested"` and a free-text
+ * `integration`, which broke `tests/data-hub.test.ts` on `main`.
+ */
+export const SOURCE_AVAILABILITIES = [
+  'bundled', 'link-out', 'live-backend', 'live-remote', 'remote-range',
+] as const satisfies readonly SourceAvailability[];
+export const SOURCE_INTEGRATIONS = [
+  'acquire', 'engine', 'link-out', 'polar-map-layer', 'site-catalogue', 'terrain-uncertainty', 'tests', 'verification',
+] as const satisfies readonly SourceIntegration[];
 
 export interface CatalogueSource {
   id: string;
@@ -32,9 +49,9 @@ export interface CatalogueSource {
   usage_terms: string | null;
   documentation_url: string | null;
   access_url: string | null;
-  availability: SourceAvailability;
+  availability: (typeof SOURCE_AVAILABILITIES)[number];
   data_kind: string;
-  integration: SourceIntegration;
+  integration: (typeof SOURCE_INTEGRATIONS)[number];
   verification: string | null;
   notes: string | null;
   file_size?: string | null;
@@ -77,7 +94,8 @@ export function sourceById(id: string): CatalogueSource | undefined {
   return CATALOGUE.sources.find((s) => s.id === id);
 }
 
-export const AVAILABILITY_LABEL: Record<SourceAvailability, string> = {
+/** Every availability value must be labelled here — no card may render an empty chip. */
+export const AVAILABILITY_LABEL: Record<(typeof SOURCE_AVAILABILITIES)[number], string> = {
   bundled: 'Bundled · works offline',
   'link-out': 'External link',
   'live-backend': 'Live via CHANDRA backend',
@@ -85,12 +103,13 @@ export const AVAILABILITY_LABEL: Record<SourceAvailability, string> = {
   'remote-range': 'Bounded subset via backend',
 };
 
-export const INTEGRATION_LABEL: Record<SourceIntegration, string> = {
+export const INTEGRATION_LABEL: Record<(typeof SOURCE_INTEGRATIONS)[number], string> = {
   acquire: 'Terrain Lab acquisition',
   engine: 'Simulation engine',
   'link-out': 'Reference link',
   'polar-map-layer': 'Polar Map layer',
   'site-catalogue': 'Site catalogue',
+  'terrain-uncertainty': 'Terrain vertical uncertainty',
   tests: 'Test evidence',
   verification: 'Verification workspace',
 };
