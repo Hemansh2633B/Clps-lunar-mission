@@ -405,12 +405,28 @@ export interface MissionSummary {
   darkHours?: number;
   /** Longest uninterrupted illuminated interval, hours. */
   longestIlluminationHours?: number;
+  /**
+   * Longest uninterrupted DARKNESS interval (Sun blocked by terrain or the lunar limb),
+   * hours. The complement of `longestIlluminationHours`; derived from the same refined
+   * Sun transition events, so a brief illuminated island inside a polar night is
+   * respected rather than silently swallowed by a coarse sample count.
+   */
+  longestDarknessHours?: number;
+  /** Longest uninterrupted Earth-visibility (DTE) interval, hours. */
+  longestEarthVisibilityHours?: number;
+  /** Longest uninterrupted JOINT interval (Sun and Earth both clear), hours. */
+  longestJointWindowHours?: number;
   /** Next sunrise after the window start (null when none within the forward search). */
   nextSunriseMs?: number | null;
   /** Next sunset after the window start (null when none within the forward search). */
   nextSunsetMs?: number | null;
-  /** Visibility windows derived from the refined transition events (capped for export size). */
-  windows?: { sun: VisibilityWindow[]; earth: VisibilityWindow[]; relay: VisibilityWindow[] };
+  /**
+   * Visibility windows derived from the refined transition events (capped for export size).
+   * `combined` is the joint track: intervals where the Sun AND the Earth are both clear of
+   * local terrain and the lunar limb. It is the same predicate as `combinedPct` and
+   * `viable`, so a consumer can reconcile the schedule against the percentage.
+   */
+  windows?: { sun: VisibilityWindow[]; earth: VisibilityWindow[]; combined: VisibilityWindow[]; relay: VisibilityWindow[] };
   /** Fraction of the window with the Earth occulted by the lunar body (curvature), %. */
   earthOccludedPct?: number;
   /** Fraction of the window with the Earth above the limb but blocked by local terrain, %. */
