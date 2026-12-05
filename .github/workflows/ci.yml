@@ -51,7 +51,7 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error title=Go backend step failed::npm run test:go exited with code $status"
-            tail -n ${CHANDRA_ERROR_TAIL:-120} /tmp/go-test.log | sed 's/^/::error::/'
+            node scripts/ci-failure-summary.mjs /tmp/go-test.log
           fi
           exit "$status"
       - name: TypeScript / native Go horizon parity
@@ -61,7 +61,7 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error title=Horizon parity step failed::npm run test:parity exited with code $status"
-            tail -n ${CHANDRA_ERROR_TAIL:-120} /tmp/parity.log | sed 's/^/::error::/'
+            node scripts/ci-failure-summary.mjs /tmp/parity.log
           fi
           exit "$status"
       - name: Vercel configuration (static checks)
@@ -111,7 +111,7 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error title=Live-endpoint smoke test failed::node scripts/smoke-test.mjs exited with code $status"
-            tail -n ${CHANDRA_ERROR_TAIL:-120} /tmp/smoke.log | sed 's/^/::error::/'
+            node scripts/ci-failure-summary.mjs /tmp/smoke.log
           fi
           exit "$status"
 
@@ -210,7 +210,7 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error title=Responsive layout smoke exited with code $status"
-            tail -n ${CHANDRA_ERROR_TAIL:-120} /tmp/layout.log | sed 's/^/::error::/'
+            node scripts/ci-failure-summary.mjs /tmp/layout.log
           fi
           exit "$status"
       - name: Run browser E2E
@@ -231,7 +231,7 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error title=Browser E2E exited with code $status"
-            tail -n ${CHANDRA_ERROR_TAIL:-120} /tmp/browser.log | sed 's/^/::error::/'
+            node scripts/ci-failure-summary.mjs /tmp/browser.log
           fi
           exit "$status"
       - name: Run story tutorial E2E (personas A–E)
@@ -244,7 +244,7 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error title=Story tutorial E2E exited with code $status"
-            tail -n ${CHANDRA_ERROR_TAIL:-120} /tmp/story.log | sed 's/^/::error::/'
+            node scripts/ci-failure-summary.mjs /tmp/story.log
           fi
           exit "$status"
       - name: Run scientific-export E2E (v1.11 personas A–E)
@@ -257,7 +257,7 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error title=Scientific-export E2E exited with code $status"
-            tail -n ${CHANDRA_ERROR_TAIL:-120} /tmp/exports.log | sed 's/^/::error::/'
+            node scripts/ci-failure-summary.mjs /tmp/exports.log
           fi
           exit "$status"
       # Self-contained: builds dist/, starts its own native API against loopback fixture servers
@@ -274,7 +274,7 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error title=Data-feature E2E exited with code $status"
-            tail -n ${CHANDRA_ERROR_TAIL:-120} /tmp/datahub.log | sed 's/^/::error::/'
+            node scripts/ci-failure-summary.mjs /tmp/datahub.log
           fi
           exit "$status"
       - name: Upload screenshots
