@@ -367,8 +367,15 @@ try {
   }
   assert(await page.locator('.site-item', { hasText: 'region approx.' }).count() > 0, 'Artemis regions labeled region-approximate, not surveyed');
   await shot(page, '12-artemis-catalogue');
-  await page.getByRole('button', { name: 'all', exact: true }).click();
-  await page.waitForTimeout(200);
+  // Return to the default South-pole tab. The catalogue renders exactly three
+  // tabs (polar 'South pole', 'artemis' labelled '2024 Regions', 'custom'), so
+  // there is no 'all' button; the old locator could never resolve. The tab is
+  // scoped to .site-rail so it cannot collide with the Planet viewer's
+  // 'South pole' camera preset. The assertion checks the switch actually
+  // restored the polar list rather than trusting the click.
+  await page.locator('.site-rail').getByRole('button', { name: 'South pole', exact: true }).click();
+  await page.waitForTimeout(300);
+  assert(await page.locator('.site-item', { hasText: 'Malapert Massif' }).count() > 0, 'South-pole tab restores the polar candidate list');
 
   // Persistent provenance indicator reflects the illustrative default site.
   assert(await page.locator('.provenance').count() > 0, 'provenance indicator present');
