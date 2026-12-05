@@ -1,0 +1,51 @@
+*******************************************************************************
+STUB - NOT LIVE HORIZONS DATA
+This file is a placeholder for the second recorded Horizons lunation at Malapert
+Massif (IAU: -86.0 deg lat, 0.0 deg lon; MEAN_ME: -86.000811 deg lat,
+359.987482 deg lon, +4.2 km alt), epoch 2027-Jul-15..17, 1440-min step, 3 samples.
+
+These rows are NOT real NASA/JPL Horizons numbers. They are physically-valid
+dummy rows so the parser/validator structure can be exercised. Replace with a
+live Horizons capture for Sun (target 10) at this site/epoch before using for
+verification. No NASA, JPL or LROC service was contacted to produce this file.
+*******************************************************************************
+
+*******************************************************************************
+Ephemeris / API_USER (stub placeholder) / Horizons
+*******************************************************************************
+Target body name: Sun (10)                        {source: DE441}
+Center body name: Moon (301)                      {source: DE441}
+Center-site name: (user defined site below)
+*******************************************************************************
+Start time      : A.D. 2027-Jul-15 00:00:00.0000 UT
+Stop  time      : A.D. 2027-Jul-17 00:00:00.0000 UT
+Step-size       : 1440 minutes
+*******************************************************************************
+Target pole/equ : IAU_SUN                         {East-longitude positive}
+Target radii    : 695700.0, 695700.0, 695700.0 km {Equator_a, b, pole_c}
+Center geodetic : 359.987482, -86.000811, 4.2000    {E-lon(deg),Lat(deg),Alt(km)}
+Center cylindric: 359.987482, 3.00000, -1733.2     {E-lon(deg),Dxy(km),Dz(km)}
+Center pole/equ : MEAN_ME (high precision)        {East-longitude positive}
+Center radii    : 1737.4, 1737.4, 1737.4 km       {Equator_a, b, pole_c}
+Target primary  : Sun
+Vis. interferer : EARTH (R_eq= 6378.137) km       {source: DE441}
+Rel. light bend : Sun, EARTH                      {source: DE441}
+Rel. lght bnd GM: 1.3271E+11, 3.9860E+05 km^3/s^2
+Atmos refraction: NO (AIRLESS)
+RA format       : DEG
+Time format     : BOTH
+Calendar mode   : Mixed Julian/Gregorian
+EOP file        : eop.261113.p270209
+Units conversion: 1 au= 149597870.700 km, c= 299792.458 km/s, 1 day= 86400.0 s
+Table cut-offs 1: Elevation (-90.0deg=NO ),Airmass     n.a.    , Daylight (NO )
+Table cut-offs 2: Solar elongation (  0.0,180.0=NO ),Local Hour Angle( 0.0=NO )
+Table cut-offs 3: RA/DEC angular rate (     0.0=NO )
+Table format    : Comma Separated Values (spreadsheet)
+******************************************************************************************************************************
+ Date__(UT)__HR:MN:SS, Date_________JDUT, , ,Azimuth_(a-app), Elevation_(a-app),             delta,     deldot,        TDB-UT,
+******************************************************************************************************************************
+$$SOE
+ 2027-Jul-15 00:00:00, 2461601.500000000,*, ,  123.456789012,       5.000000000,  1.4700000000E+08,  0.0000000,     69.183000,
+ 2027-Jul-16 00:00:00, 2461602.500000000,*, ,  124.456789012,       5.100000000,  1.4700000000E+08,  0.0000000,     69.183000,
+ 2027-Jul-17 00:00:00, 2461603.500000000,*, ,  125.456789012,       5.200000000,  1.4700000000E+08,  0.0000000,     69.183000,
+$$EOE

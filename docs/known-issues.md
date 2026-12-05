@@ -13,6 +13,14 @@ first. Executed gate results live in [verification.md](verification.md).
   illustrative terrain until a measured, frame/datum/coverage-validated DEM is
   configured and acquired. Out-of-footprint acquisition fails; it never falls
   back to a different tile.
+- **No bundled/active north-pole DEM product.** No north-pole LOLA product is
+  built in. A north-pole entry (e.g. `lola-ldem-80n-20mpp-adj` on
+  `pgda.gsfc.nasa.gov`) is available only through the operator manifest
+  (`CHANDRA_LOLA_PRODUCTS_JSON`), validated by `ParseConfiguredProducts` at
+  server startup — see `docs/api.md` for the example entry and the add-a-product
+  process. North-polar sites therefore have clearly labelled illustrative terrain
+  until a measured, frame/datum/coverage-validated DEM is configured and acquired.
+  Out-of-footprint acquisition fails; it never falls back to a different tile.
 - **Far-side catalogue elevations are not supplied.** For region centres with
   no bundled authoritative elevation, 0 m is stored only as a geometry datum
   placeholder; the UI/exports say elevation unavailable and issue a warning.
@@ -77,6 +85,19 @@ PGDA for real from a machine with network access; they have not been run.
 - **Catalogue blanks are real.** Many reference-frame, vertical-datum, version
   and usage-terms fields read *Not confirmed* because the provider pages
   retrieved did not state them. They were not filled in.
+- **Vertical uncertainty is ingested but conditional.** `LDEM_*_ERR` companion
+  grids (per-cell height error in metres) are now ingested alongside each LOLA
+  DEM acquisition via bounded HTTP range reads. Vertical uncertainty is
+  reported as certified (`vertical_uncertainty_m`, `vertical_uncertainty_certified`)
+  only when the companion grid passes frame/datum validation against the main
+  DEM — same MOON_ME/DE421 frame, same 1737.4 km reference radius (±1 m), and a
+  projected lunar (non-geographic) CRS. A missing, unrangeable, or mismatched
+  companion never blocks acquisition: uncertainty stays uncertified and the
+  DEM is still returned. The value flows from `backend/terrain/dem.go`
+  `SourceInfo` through the terrain JSON to `TerrainProfile.verticalUncertaintyM`
+  and the accuracy note. See `docs/verification/lola-assumptions.md` for the
+  five LOLA product assumptions, all marked ASSUMED pending PGDA label
+  verification.
 
 ### Engineering
 

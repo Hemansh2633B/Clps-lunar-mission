@@ -12,6 +12,61 @@
   "iau_latitude_deg": -89.9,
   "latitude_deg": -89.900807
  },
+ "sites": [
+  {
+   "chandra_site_id": "shackleton-rim",
+   "ephemeris_source": "DE441",
+   "epoch": {
+    "first_utc": "2026-12-01T00:00:00.000Z",
+    "last_utc": "2026-12-21T12:00:00.000Z",
+    "samples_per_target": 42,
+    "step_minutes": 720
+   },
+   "frame": "MEAN_ME",
+   "recorded_utc": "2026-11-14",
+   "site_iau": {
+    "east_longitude_deg": 0,
+    "latitude_deg": -89.9
+   },
+   "site_mean_me": {
+    "altitude_km": -1.2,
+    "east_longitude_deg": 359.450513,
+    "latitude_deg": -89.900807
+   },
+   "status": "recorded-live",
+   "targets": {
+    "earth": {},
+    "sun": {}
+   }
+  },
+  {
+   "chandra_site_id": "malapert-massif",
+   "ephemeris_source": "DE441",
+   "epoch": {
+    "first_utc": "2027-07-15T00:00:00.000Z",
+    "last_utc": "2027-07-17T00:00:00.000Z",
+    "samples_per_target": 3,
+    "step_minutes": 1440
+   },
+   "frame": "MEAN_ME",
+   "note": "SECOND LUNATION - Malapert Massif, mid-2027. No live NASA/JPL Horizons numbers were captured (sandbox cannot reach the service). Targets carry NO rows and NO fabricated ephemeris values. Replace with a live Horizons capture before verification.",
+   "recorded_utc": null,
+   "site_iau": {
+    "east_longitude_deg": 0,
+    "latitude_deg": -86
+   },
+   "site_mean_me": {
+    "altitude_km": 4.2,
+    "east_longitude_deg": 359.98748209572693,
+    "latitude_deg": -86.00081122388482
+   },
+   "status": "pending-live-capture",
+   "targets": {
+    "earth": {},
+    "sun": {}
+   }
+  }
+ ],
  "targets": {
   "earth": {
    "target": "earth",

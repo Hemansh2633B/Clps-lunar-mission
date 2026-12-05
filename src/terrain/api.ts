@@ -50,6 +50,22 @@ const post = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Cont
 
 interface TerrainRequest { latitude: number; longitude: number; radius_km: number; quality: TerrainQuality; mode: TerrainMode; dataset_id?: string }
 
+export interface AcquireStartResponse {
+  acquisition_id: string;
+  status: 'started';
+}
+
+export interface AcquireProgressEvent {
+  event: 'progress' | 'result' | 'error' | 'hello' | 'closed';
+  data: string;
+}
+
+export interface AcquireStatus {
+  phase: 'idle' | 'planning' | 'downloading' | 'done' | 'error';
+  fetched?: number;
+  budget?: number;
+}
+
 export const terrainApi = {
   config: () => request<TerrainConfig>('/api/config'),
   examples: () => request<{ examples: TerrainExample[] }>('/api/examples'),
@@ -60,9 +76,20 @@ export const terrainApi = {
   /** Configured DEM and acquired subsets. */
   datasets: () => request<DatasetsResponse>('/api/datasets', undefined, 30_000),
   metadata: (datasetId: string) => request<DatasetMetadata>(`/api/terrain/metadata?dataset_id=${encodeURIComponent(datasetId)}`, undefined, 30_000),
-  /** Plan (dry_run) or download a bounded LOLA subset. Product ids only — the backend never accepts a URL. */
-  acquire: (body: { product_id: string; latitude: number; longitude: number; radius_km: number; dry_run: boolean }) =>
-    request<AcquireResponse>('/api/terrain/acquire', post(body), 180_000),
+  /** Plan (dry_run) or start downloading a bounded LOLA subset. Product ids only — the backend never accepts a URL. */
+  acquireStart: (body: { product_id: string; latitude: number; longitude: number; radius_km: number; dry_run: boolean }) =>
+    request<AcquireStartResponse | AcquireResponse>('/api/terrain/acquire', post(body), 180_000),
+  /** Subscribe to download progress and the final result for an in-flight acquisition via Server-Sent Events. */
+  acquireEvents: (id: string, onEvent: (event: AcquireProgressEvent) => void) => {
+    const es = new EventSource(`/api/terrain/acquire/events?id=${encodeURIComponent(id)}`);
+    es.onmessage = (ev: MessageEvent) => { /* server uses event: fields, not the default message event */ void ev; };
+    es.addEventListener('progress', (ev: MessageEvent) => { onEvent({ event: 'progress', data: ev.data }); });
+    es.addEventListener('result', (ev: MessageEvent) => { onEvent({ event: 'result', data: ev.data }); es.close(); });
+    es.addEventListener('error', (ev: MessageEvent) => { onEvent({ event: 'error', data: ev.data }); es.close(); });
+    es.addEventListener('closed', (ev: MessageEvent) => { onEvent({ event: 'closed', data: ev.data }); es.close(); });
+    es.addEventListener('hello', (ev: MessageEvent) => { onEvent({ event: 'hello', data: ev.data }); });
+    return es;
+  },
   /** Independent JPL Horizons table for a MOON_ME site (see src/verification/horizons.ts). */
   verifyEphemeris: (body: unknown) => request<HorizonsVerifyResponse>('/api/ephemeris/verify', post(body), 60_000),
 };

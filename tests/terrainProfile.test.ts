@@ -84,4 +84,31 @@ describe('DEM horizon → mission profile', () => {
     const rows = csv.trim().split('\n');
     expect(rows.length - 1).toBe(72); // 5° bins preserved, not resampled to 5° illustrative table
   });
+
+  it('flows certified vertical uncertainty from mask.source into the profile', () => {
+    const elevations = Array.from({ length: 72 }, (_, i) => Math.sin(i / 72 * Math.PI * 2) * 3);
+    const mask = maskWith(elevations, {}, 'MOON_ME DE421');
+    mask.source.vertical_uncertainty_m = 1.5;
+    mask.source.vertical_uncertainty_certified = true;
+    const profile = terrainProfileFromHorizon(mask);
+    expect(profile.verticalUncertaintyM).toBe(1.5);
+    expect(profile.accuracyNote).toMatch(/certified/);
+    expect(profile.accuracyNote).toMatch(/1\.5 m/);
+    expect(profile.accuracyNote).toMatch(/LDEM_\*_ERR/);
+  });
+
+  it('leaves verticalUncertaintyM undefined when not certified', () => {
+    const elevations = Array.from({ length: 72 }, (_, i) => Math.sin(i / 72 * Math.PI * 2) * 3);
+    const mask = maskWith(elevations, {}, 'MOON_ME DE421');
+    // Uncertainty reported but not certified -> must not be treated as certified.
+    mask.source.vertical_uncertainty_m = 2.0;
+    mask.source.vertical_uncertainty_certified = false;
+    const profile = terrainProfileFromHorizon(mask);
+    expect(profile.verticalUncertaintyM).toBeUndefined();
+    expect(profile.accuracyNote).toMatch(/not certified/);
+
+    // Neither reported -> undefined.
+    const plain = maskWith(elevations, {}, 'MOON_ME DE421');
+    expect(terrainProfileFromHorizon(plain).verticalUncertaintyM).toBeUndefined();
+  });
 });

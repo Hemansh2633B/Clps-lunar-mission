@@ -472,6 +472,64 @@ func rangeMirror(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// sseEvent is one server-sent event.
+type sseEvent struct {
+	event string
+	data  string
+}
+
+// parseSSE parses a text/event-stream body into a slice of events.
+func parseSSE(body string) []sseEvent {
+	var events []sseEvent
+	var curEvent, curData string
+	for _, line := range strings.Split(strings.TrimRight(body, "\n"), "\n") {
+		if strings.HasPrefix(line, "event: ") {
+			curEvent = strings.TrimPrefix(line, "event: ")
+		} else if strings.HasPrefix(line, "data: ") {
+			curData = strings.TrimPrefix(line, "data: ")
+		} else if line == "" {
+			if curEvent != "" || curData != "" {
+				events = append(events, sseEvent{curEvent, curData})
+				curEvent, curData = "", ""
+			}
+		}
+	}
+	if curEvent != "" || curData != "" {
+		events = append(events, sseEvent{curEvent, curData})
+	}
+	return events
+}
+
+// waitForAcquisition connects to the SSE events endpoint and waits until the
+// acquisition completes or fails, returning the result map.
+func waitForAcquisition(t *testing.T, h http.Handler, id string) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest("GET", "/api/terrain/acquire/events?id="+id, nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("acquire events: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, e := range parseSSE(rec.Body.String()) {
+		switch e.event {
+		case "result":
+			var result map[string]any
+			if err := json.Unmarshal([]byte(e.data), &result); err != nil {
+				t.Fatalf("result event not valid JSON: %v", err)
+			}
+			return result
+		case "error":
+			var errResp map[string]string
+			if err := json.Unmarshal([]byte(e.data), &errResp); err != nil {
+				t.Fatalf("error event not valid JSON: %v", err)
+			}
+			t.Fatalf("acquisition error: %v", errResp)
+		}
+	}
+	t.Fatalf("no result or error event in SSE stream: %s", rec.Body.String())
+	return nil
+}
+
 func TestAcquireWorkflowEndToEnd(t *testing.T) {
 	mirror := rangeMirror(t)
 	resolve := func(id string) (lola.Options, bool) {
@@ -492,18 +550,23 @@ func TestAcquireWorkflowEndToEnd(t *testing.T) {
 	if rec.Code != 200 || got["dry_run"] != true || got["plan"].(map[string]any)["pixels"].(float64) != 292*292 || got["dataset"] != nil {
 		t.Fatalf("dry run: %d %v", rec.Code, got)
 	}
-	// 2) acquisition
+	// 2) acquisition (async via SSE)
 	rec, got = call(h, "POST", "/api/terrain/acquire", site, "")
-	if rec.Code != 200 {
-		t.Fatalf("acquire: %d %s", rec.Code, rec.Body.String())
+	if rec.Code != 202 || got["status"] != "started" || got["acquisition_id"] == nil {
+		t.Fatalf("acquire start: %d %v", rec.Code, got)
 	}
-	ds := got["dataset"].(map[string]any)
+	aid := got["acquisition_id"].(string)
+	result := waitForAcquisition(t, h, aid)
+	if result == nil {
+		t.Fatal("no acquisition result")
+	}
+	ds := result["dataset"].(map[string]any)
 	id := ds["id"].(string)
-	if !strings.HasPrefix(id, lola.LDEM80S20M.ID+"-") || ds["ready"] != true || got["storage"].(map[string]any)["kind"] != "local" || len(got["sha256"].(string)) != 64 {
+	if id != aid || ds["ready"] != true || result["storage"].(map[string]any)["kind"] != "local" || len(result["sha256"].(string)) != 64 {
 		t.Fatalf("acquired dataset: %v", ds)
 	}
 	prov := ds["source"].(map[string]any)["provenance"].(map[string]any)
-	if prov["subset_provenance"].(map[string]any)["sha256"] != got["sha256"] || prov["source_url"] == nil {
+	if prov["subset_provenance"].(map[string]any)["sha256"] != result["sha256"] || prov["source_url"] == nil {
 		t.Fatalf("provenance missing: %v", prov)
 	}
 	// 3) the dataset is listed, inspectable and drives terrain + horizon with provenance attached
@@ -536,17 +599,40 @@ func TestAcquireWorkflowEndToEnd(t *testing.T) {
 	if files, _ := filepath.Glob(filepath.Join(dir, "datasets", "*")); len(files) != 2 {
 		t.Fatalf("store contains %v", files)
 	}
-	// 5) failures: arbitrary URLs, unknown products, outside coverage, disabled deployments
+	// 5) failures: arbitrary URLs, unknown products, invalid input (all synchronous 400s)
 	for body, fragment := range map[string]string{
 		`{"latitude":-89.5,"longitude":45,"radius_km":2,"url":"https://evil.example/x.tif"}`: "Arbitrary download URLs",
 		`{"latitude":-89.5,"longitude":45,"radius_km":2,"product_id":"nope"}`:                "Unknown product_id",
-		`{"latitude":-89.5,"longitude":45,"radius_km":6}`:                                    "extends outside",
 		`{"latitude":-95,"longitude":45,"radius_km":2}`:                                      "Latitude must be",
 	} {
 		rec, got := call(h, "POST", "/api/terrain/acquire", body, "application/json")
 		if rec.Code != 400 || !strings.Contains(got["error"].(string), fragment) {
 			t.Fatalf("%s -> %d %v", body, rec.Code, got)
 		}
+	}
+	// coverage error (extends outside) comes through the SSE error event.
+	rec, got = call(h, "POST", "/api/terrain/acquire", map[string]any{"latitude": -89.5, "longitude": 45, "radius_km": 6}, "application/json")
+	if rec.Code != 202 {
+		t.Fatalf("coverage-error acquire start: %d %v", rec.Code, got)
+	}
+	aid2 := got["acquisition_id"].(string)
+	req2 := httptest.NewRequest("GET", "/api/terrain/acquire/events?id="+aid2, nil)
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if rec2.Code != 200 {
+		t.Fatalf("coverage error events: %d %s", rec2.Code, rec2.Body.String())
+	}
+	foundError := false
+	for _, e := range parseSSE(rec2.Body.String()) {
+		if e.event == "error" {
+			if !strings.Contains(e.data, "extends outside") {
+				t.Fatalf("coverage error missing: %s", e.data)
+			}
+			foundError = true
+		}
+	}
+	if !foundError {
+		t.Fatalf("no coverage error event: %s", rec2.Body.String())
 	}
 	rec, got = call(New(Options{Logger: quiet()}), "POST", "/api/terrain/acquire", site, "")
 	if rec.Code != 503 || got["code"] != "acquisition_disabled" {

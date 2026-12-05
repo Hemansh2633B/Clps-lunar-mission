@@ -102,6 +102,25 @@ From `go test -v` in this run (scientific-method §14 explains each line):
 - Basemap orientation: mean crater-floor brightness 4.3 under the documented
   orientation against 23.5, 37.5 and 49.0 under the three alternatives.
 
+### v1.11↔v1.12 grid difference quantification
+
+Measured directly from the committed v1.11 golden fixtures (Python default GDAL grid vs GDAL-exact / v1.12 grid), ray-marched to horizon masks (`backend/terrain/grid_diff_quantification_test.go`, `tests/v111-v112-mission-effect.test.ts`).
+
+**Cell-level elevation difference (m):**
+- Rough terrain: max 7.942 m, mean RMS 1.559 m (the 7.94 m cited in docs §14.4 comes from rough_r4_low).
+- Smooth terrain (planes + geo360 seams): max 0.219 m, mean RMS 0.0249 m.
+
+**Horizon elevation difference (degrees):**
+- Rough terrain: max 3.5126 deg, mean RMS 0.7110 deg.
+- Smooth terrain: max 0.0048 deg, mean RMS 0.0005 deg.
+
+**Mission-level effect (planning-grade software-path estimate, NOT lunar science, NOT flight-certified), 10-day polar window:**
+- Rough terrain, RMS horizon error (headline): sun visibility ≤ 115.006 h shift, Earth visibility ≤ 10.509 h shift, energy ≤ 219.611 kWh shift; per-crossing timing ≤ 1.185 h.
+- Rough terrain, MAX horizon error (conservative, flagged): sun ≤ 240 h, Earth ≤ 55.978 h, energy ≤ 459.599 kWh; per-crossing ≤ 5.854 h.
+- Smooth terrain: negligible (sun ≤ 0 h, Earth ≤ 0.0705 h, energy ≤ 0 kWh; per-crossing ≤ 0.008 h).
+
+Method: perturb a polar site's horizon by the measured error and re-run `simulateMission`; cross-checked against the analytical rate bound (Sun elevation rate ≤ ~0.6 deg/h → X deg horizon error shifts a crossing by ≤ X/0.6 h). The uniform whole-horizon shift is conservative; per-cell errors do not all align at once.
+
 ### Defects found by this verification and fixed before release
 
 Recorded in [known-issues.md](known-issues.md) with the tests that now guard
@@ -171,7 +190,6 @@ orientation error itself.
 - Vercel Blob against the real service.
 - Anything on hardware with a GPU, on Firefox or Safari, or with a screen
   reader.
-- The mission-level effect of the terrain differences in §14.4.
 
 ## Post-release build repair — executed evidence (2026-11-21)
 

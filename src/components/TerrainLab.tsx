@@ -18,6 +18,7 @@ import { computeEphemeris } from '../engine/ephemeris';
 import { slopeAtLandingPoint } from '../terrain/slope';
 import { formatCoord, formatUTC } from '../engine/constants';
 import { download, toCSV } from '../utils/export';
+import { LimitationsPanel } from './LimitationsPanel';
 import type { CustomSiteInput } from './Modals';
 
 export type TerrainSiteInput = CustomSiteInput & { horizon: HorizonMask; slope?: { slopeDeg: number; aspectDeg: number; spacingM: number; provenance: string } };
@@ -95,7 +96,6 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
   const [horizonLoading, setHorizonLoading] = useState(false);
   const [azStep, setAzStep] = useState(2);
   const [eyeHeight, setEyeHeight] = useState(2);
-  const [autoReal, setAutoReal] = useState(false);
   const [datasets, setDatasets] = useState<DatasetsResponse | null>(null);
   const [datasetsError, setDatasetsError] = useState<string | null>(null);
   const [datasetId, setDatasetId] = useState(CONFIGURED_DATASET);
@@ -106,6 +106,44 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
   datasetIdRef.current = datasetId;
   exaggerationRef.current = exaggeration;
   shadowsRef.current = shadows;
+
+  /** Adapt the current TerrainData build into a LandingSite-shaped object for
+   *  the LimitationsPanel. Frame verification is unknown from TerrainData alone
+   *  (that lives on the LandingSite's TerrainProfile), so it defaults to
+   *  unverified — an honest limitation, not a silent assumption. */
+  const limitationsSite = useMemo<LandingSite | null>(() => {
+    if (!data) return null;
+    return {
+      id: 'terrain-lab',
+      name: 'Terrain Lab build',
+      shortName: 'Terrain Lab',
+      latitude: data.latitude,
+      longitude: data.longitude,
+      elevationM: data.landing_elevation_m,
+      category: 'polar',
+      region: 'south pole',
+      description: 'Terrain Lab 3D DEM build',
+      accent: '#0e7490',
+      terrain: {
+        kind: data.synthetic ? 'illustrative' : 'dem',
+        label: data.synthetic ? 'Synthetic demo' : 'Real DEM',
+        resolutionDeg: 5,
+        elevations: [],
+        features: [],
+        uncertaintyDeg: 5,
+        eyeHeightM: 0,
+        sourceFrame: data.source.lunar_reference_frame ?? undefined,
+        sourceFile: data.source.filename,
+        synthetic: data.synthetic,
+        coveragePercent: data.statistics.coverage_percent,
+        frameVerified: false,
+        frameTransform: undefined,
+        frameResidualDeg: undefined,
+        analysisScale: 'local',
+      },
+      dataConfidence: data.synthetic ? 'synthetic' : 'measured',
+    };
+  }, [data]);
 
   const sunPosition = useMemo<SunPosition>(() => {
     if (sunMode === 'manual') return { azimuthDeg: manualAz, elevationDeg: manualEl, source: 'manual' };
@@ -356,7 +394,6 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
         setBackend(config);
         setBackendOnline(true);
         setForm((f) => ({ ...f, mode: config.dem_ready ? 'real' : 'synthetic' }));
-        if (config.dem_ready) setAutoReal(true);
         try {
           const ex = await terrainApi.examples();
           if (active && ex.examples?.length) setExamples(ex.examples);
@@ -412,16 +449,10 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
   }, [form, backendOnline]);
 
   useEffect(() => {
-    if (!autoReal || !backendOnline) return;
-    setAutoReal(false);
-    void build({ mode: 'real' });
-  }, [autoReal, backendOnline, build]);
-
-  useEffect(() => {
-    // Initial demo model so the lab is never an empty placeholder.
-    void build({ mode: 'synthetic' });
-    // Intentionally minimal dependency set — this effect re-derives its inputs from the canonical key above.
-  }, []);
+    // Initial model so the lab is never an empty placeholder.
+    // Prefer a configured real DEM; synthetic is a labeled fallback only when none is configured.
+    void build({ mode: backend?.dem_ready ? 'real' : 'synthetic' });
+  }, [backend, build]);
 
   const computeHorizon = useCallback(async () => {
     if (!data) return;
@@ -673,6 +704,7 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
               <div className="metric sm" key={label}><span className="label">{label}</span><span className="value" style={{ fontSize: 13 }}>{value}</span></div>
             ))}
           </div>
+          {limitationsSite && <LimitationsPanel site={limitationsSite} sim={null} />}
           {data && (
             <div style={{ padding: '6px 12px', fontSize: 10, color: 'var(--dim)', borderTop: '1px solid var(--border)', lineHeight: 1.5 }}>
               <Crosshair size={10} style={{ display: 'inline', marginRight: 4 }} />

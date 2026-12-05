@@ -7,8 +7,10 @@
 import { describe, expect, it } from 'vitest';
 import { terrainProfileFromHorizon, horizonImportBlocked } from '../src/terrain/missionProfile';
 import { rotateMaskAzimuths, convertSite, classifyFrame } from '../src/engine/lunarFrame';
+import { assessTerrainEligibility } from '../src/engine/analysisStatus';
 import { makeCustomSite } from '../src/data/landingSites';
 import type { HorizonMask } from '../src/terrain/types';
+import { FRAME_VALIDATED_END_MS } from '../src/engine/lunarFrame';
 
 function mask(over: Partial<HorizonMask> = {}, frame = 'MOON_ME (JPL DE421)', synthetic = false): HorizonMask {
   const step = 1;
@@ -132,5 +134,74 @@ describe('custom site coordinate provenance', () => {
     const site = makeCustomSite({ name: 'Preset', latitude: -85, longitude: 0, elevationM: 0, preset: 'ridge' });
     expect(site.dataConfidence).toBe('illustrative');
     expect(site.terrain.kind).not.toBe('dem');
+  });
+});
+
+describe('frame-epoch runtime gate (mission interval)', () => {
+  const INSIDE_START = Date.parse('2026-12-18T00:00:00Z');
+  const INSIDE_END = INSIDE_START + 10 * 24 * 60 * 60 * 1000;
+  const BEFORE_START = Date.parse('2015-01-01T00:00:00Z');
+  const BEFORE_END = BEFORE_START + 10 * 24 * 60 * 60 * 1000;
+  const AFTER_START = Date.parse('2040-01-01T00:00:00Z');
+  const AFTER_END = AFTER_START + 10 * 24 * 60 * 60 * 1000;
+  // Straddles the validated end boundary (2035-12-31).
+  const STRADDLE_START = FRAME_VALIDATED_END_MS - 20 * 24 * 60 * 60 * 1000;
+  const STRADDLE_END = FRAME_VALIDATED_END_MS + 20 * 24 * 60 * 60 * 1000;
+
+  function demSite(frame?: string) {
+    return makeCustomSite({ name: 'DEM', latitude: -85, longitude: 0, elevationM: 0, preset: 'flat', horizon: mask({}, frame) });
+  }
+
+  it('passes the gate when the mission interval is fully inside 2020–2035', () => {
+    const site = demSite('MOON_ME (JPL DE421)');
+    const a = assessTerrainEligibility(site, INSIDE_START, INSIDE_END);
+    expect(a.status).toBe('VALID');
+    expect(a.quantitativeEligible).toBe(true);
+    expect(a.demoEligible).toBe(true);
+  });
+
+  it('blocks a mission interval fully before 2020', () => {
+    const site = demSite('MOON_ME (JPL DE421)');
+    const a = assessTerrainEligibility(site, BEFORE_START, BEFORE_END);
+    expect(a.status).toBe('FRAME_MODEL_OUTSIDE_VALIDATED_RANGE');
+    expect(a.quantitativeEligible).toBe(false);
+    expect(a.demoEligible).toBe(false);
+    const blocked = a as { reason: string };
+    expect(blocked.reason).toMatch(/2020/);
+    expect(blocked.reason).toMatch(/2035/);
+  });
+
+  it('blocks a mission interval fully after 2035', () => {
+    const site = demSite('MOON_ME (JPL DE421)');
+    const a = assessTerrainEligibility(site, AFTER_START, AFTER_END);
+    expect(a.status).toBe('FRAME_MODEL_OUTSIDE_VALIDATED_RANGE');
+    expect(a.quantitativeEligible).toBe(false);
+    expect(a.demoEligible).toBe(false);
+  });
+
+  it('blocks a mission interval straddling the validated boundary', () => {
+    const site = demSite('MOON_ME (JPL DE421)');
+    const a = assessTerrainEligibility(site, STRADDLE_START, STRADDLE_END);
+    expect(a.status).toBe('FRAME_MODEL_OUTSIDE_VALIDATED_RANGE');
+    expect(a.quantitativeEligible).toBe(false);
+  });
+
+  it('does NOT block an IAU-frame DEM (no ME/PA transform) even outside the epoch', () => {
+    const site = demSite('IAU_MOON');
+    const a = assessTerrainEligibility(site, AFTER_START, AFTER_END);
+    expect(a.status).toBe('VALID');
+    expect(a.quantitativeEligible).toBe(true);
+  });
+
+  it('carries a human-readable reason mentioning the validated range', () => {
+    const site = demSite('MOON_ME (JPL DE421)');
+    const a = assessTerrainEligibility(site, AFTER_START, AFTER_END);
+    expect(a.status).toBe('FRAME_MODEL_OUTSIDE_VALIDATED_RANGE');
+    const blocked = a as { reason: string; resolution: string };
+    expect(typeof blocked.reason).toBe('string');
+    expect(blocked.reason.length).toBeGreaterThan(0);
+    expect(blocked.reason.toLowerCase()).toContain('2020');
+    expect(blocked.reason.toLowerCase()).toContain('2035');
+    expect(blocked.resolution).toContain('2020-01-01 … 2035-12-31');
   });
 });

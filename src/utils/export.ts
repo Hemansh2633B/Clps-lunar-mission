@@ -163,6 +163,181 @@ export function reportWarnings(site: LandingSite, sim: SimulationResult | null):
   return w;
 }
 
+/**
+ * A single machine-readable limitation: what it is, how severe, what it means,
+ * and what it means for decisions. Every limitation is honest about the data
+ * and method — never a marketing label.
+ */
+export interface Limitation {
+  code: string;
+  label: string;
+  severity: 'info' | 'warn' | 'blocked';
+  detail: string;
+  meansForDecisions: string;
+}
+
+/** Severity for a limitation code: blocked when quantitative conclusions are
+ *  blocked, warn when the result is usable as a demo with caveats, info for
+ *  inherent methodological limits that always apply. */
+function limitationSeverity(code: string): 'info' | 'warn' | 'blocked' {
+  const blocked = new Set([
+    'SYNTHETIC_TERRAIN', 'FRAME_UNVERIFIED', 'COVERAGE_INCOMPLETE', 'FRAME_EPOCH_UNVALIDATED',
+  ]);
+  const warn = new Set([
+    'ILLUSTRATIVE_TERRAIN', 'FRAME_CONSTANT_CORRECTION', 'ELEVATION_UNAVAILABLE', 'SLOPE_UNAVAILABLE',
+    'SAMPLING_CAPPED', 'TRANSITION_FALLBACK', 'ENERGY_RESOLUTION_COARSE',
+  ]);
+  if (blocked.has(code)) return 'blocked';
+  if (warn.has(code)) return 'warn';
+  return 'info';
+}
+
+/** Human-readable label for a limitation code. */
+function limitationLabel(code: string): string {
+  const labels: Record<string, string> = {
+    SYNTHETIC_TERRAIN: 'Synthetic demo terrain',
+    ILLUSTRATIVE_TERRAIN: 'Illustrative / user-edited terrain',
+    FRAME_UNVERIFIED: 'Reference frame not verified',
+    FRAME_CONSTANT_CORRECTION: 'Constant frame rotation',
+    COVERAGE_INCOMPLETE: 'Incomplete ray coverage',
+    FRAME_EPOCH_UNVALIDATED: 'Epoch outside validated frame range',
+    LOCAL_HORIZON: 'Local (landing-centered) horizon',
+    SCORE_HEURISTIC: 'Feasibility score is a heuristic',
+    LOS_NOT_RF: 'Earth visibility is geometric LOS',
+    ENERGY_NOT_THERMAL: 'Battery is energy-balance only',
+    SPHERICAL_LUNAR_LIMB: 'Spherical lunar limb model',
+    ELEVATION_UNAVAILABLE: 'Site elevation unavailable',
+    SLOPE_UNAVAILABLE: 'Local slope / aspect unavailable',
+    RELAY_GEOMETRY_ONLY: 'Relay is geometry-only',
+    SAMPLING_CAPPED: 'Sampling was capped',
+    TRANSITION_FALLBACK: 'Transition detection used fallback',
+  };
+  return labels[code] ?? code;
+}
+
+/** Detail text for a limitation code, keyed off the same sources as reportWarnings(). */
+function limitationDetail(code: string, site: LandingSite, sim: SimulationResult | null): string {
+  const t = site.terrain;
+  const conf = sim?.summary?.dataConfidence ?? terrainDataConfidence(site);
+  switch (code) {
+    case 'SYNTHETIC_TERRAIN':
+      return 'Procedural synthetic terrain for interface exploration. Not real lunar data; never a scientific result.';
+    case 'ILLUSTRATIVE_TERRAIN':
+      return conf === 'region-approximate'
+        ? 'Approximate candidate-region center with illustrative relief. Indicative demonstration, not a surveyed landing point or measured terrain.'
+        : 'Illustrative / user-edited horizon, not a measured flight DEM. Indicative demonstration only.';
+    case 'FRAME_UNVERIFIED':
+      return `The DEM reference frame "${t.sourceFrame ?? 'unspecified'}" is not on the validated allowlist, so its alignment with the IAU 2015 ephemeris frame cannot be verified. Quantitative mission visibility is blocked.`;
+    case 'FRAME_CONSTANT_CORRECTION':
+      return `Frame corrected ${(t.frameTransform ?? '?').toUpperCase()} → IAU with a constant rotation; disclosed residual ≤ ${(t.frameResidualDeg ?? 0).toFixed(4)}°. Planning-grade; not a time-dependent rigorous transformation.`;
+    case 'COVERAGE_INCOMPLETE':
+      return `The DEM horizon has incomplete ray coverage (${(t.coveragePercent ?? 0).toFixed(1)}%) or NoData rays. A complete horizon is required for quantitative visibility.`;
+    case 'FRAME_EPOCH_UNVALIDATED':
+      return `The constant ${(t.frameTransform ?? '?').toUpperCase()}→IAU frame correction is only SPICE-validated over 2020–2035. This mission interval lies outside that range, so the correction must not be extrapolated.`;
+    case 'LOCAL_HORIZON':
+      return `Terrain occlusion is ray-marched from the local elevation crop; obstructions beyond that radius are not captured. This is NOT a regional distant-horizon model.`;
+    case 'SCORE_HEURISTIC':
+      return 'The feasibility score is an application-defined heuristic, not a NASA methodology. Do not treat it as a measured-terrain ranking.';
+    case 'LOS_NOT_RF':
+      return 'Earth visibility is geometric center-of-disk line-of-sight only — not an RF link budget.';
+    case 'ENERGY_NOT_THERMAL':
+      return 'Battery result is an energy-balance model only — NOT thermal/radiation survival.';
+    case 'SPHERICAL_LUNAR_LIMB':
+      return 'Lunar-body occultation uses a spherical 1737.4 km reference body; real limb topography and irregular shape are not modelled.';
+    case 'ELEVATION_UNAVAILABLE':
+      return 'The displayed 0 m is a datum placeholder, not an observation; local terrain is illustrative until a measured DEM is supplied.';
+    case 'SLOPE_UNAVAILABLE':
+      return 'No surface-normal incidence is reported; solar-panel estimates use the configured array geometry, not an assumed measured slope.';
+    case 'RELAY_GEOMETRY_ONLY':
+      return 'Relay link is geometric visibility only — NOT an RF link budget.';
+    case 'SAMPLING_CAPPED':
+      return `Sampling was capped at ${sim?.sampling.sampleCount ?? 0} samples; step coarsened to ${sim?.sampling.effectiveStepMinutes?.toFixed(2) ?? '?'} min.`;
+    case 'TRANSITION_FALLBACK':
+      return `Transition detection used the fine-scan fallback for ${sim?.transitionDiagnostics.exhaustedIntervals ?? 0} interval(s).`;
+    case 'ENERGY_RESOLUTION_COARSE': {
+      const d = sim?.summary?.integrationDiagnostics;
+      const pct = d?.relativeEnergyError ? (d.relativeEnergyError * 100).toFixed(2) : '?';
+      const kwh = d?.estimatedEnergyErrorKWh ? d.estimatedEnergyErrorKWh.toFixed(4) : '?';
+      return `Estimated relative integration error is at least 1% (${pct}% here; Richardson estimate ${kwh} kWh, not a confidence interval). Energy totals, battery SOC and deficit hours may shift at this resolution.`;
+    }
+    default:
+      return 'No further detail available.';
+  }
+}
+
+/** What the limitation means for operational decisions. */
+function limitationMeansForDecisions(code: string, sim: SimulationResult | null): string {
+  const blocked = sim?.analysis && !sim.analysis.demoEligible;
+  switch (code) {
+    case 'SYNTHETIC_TERRAIN':
+    case 'ILLUSTRATIVE_TERRAIN':
+      return 'Do not use for landing-site selection, science planning, or quantitative conclusions. Interface exploration and training only.';
+    case 'FRAME_UNVERIFIED':
+    case 'COVERAGE_INCOMPLETE':
+    case 'FRAME_EPOCH_UNVALIDATED':
+      return blocked
+        ? 'Quantitative mission visibility is blocked. Resolve the flagged issue (frame verification, full coverage, or an in-range epoch) before using results operationally.'
+        : 'Viewable in Terrain Lab; not eligible for quantitative mission conclusions.';
+    case 'FRAME_CONSTANT_CORRECTION':
+      return 'Suitable for planning-grade visibility estimates within the validated epoch range; not a rigorous time-dependent transformation.';
+    case 'LOCAL_HORIZON':
+      return 'Horizon results apply to the local landing-centered crop only; distant obstructions are not captured.';
+    case 'SCORE_HEURISTIC':
+      return 'Use the feasibility score as a relative planning indicator only, never as an absolute go/no-go criterion.';
+    case 'LOS_NOT_RF':
+      return 'Do not infer communication capability from Earth visibility; link budget, antenna pattern, and atmospheric effects are not modelled.';
+    case 'ENERGY_NOT_THERMAL':
+      return 'Do not infer spacecraft survival from battery results; thermal, radiation, and degradation effects are not modelled.';
+    case 'SPHERICAL_LUNAR_LIMB':
+      return 'Occultation and limb geometry are approximate; order-kilometre relief effects are not modelled.';
+    case 'ELEVATION_UNAVAILABLE':
+    case 'SLOPE_UNAVAILABLE':
+      return 'Solar incidence and power estimates assume flat terrain unless a measured DEM supplies slope/aspect.';
+    case 'RELAY_GEOMETRY_ONLY':
+      return 'Relay visibility is geometric only; link quality depends on RF factors not modelled here.';
+    case 'SAMPLING_CAPPED':
+    case 'TRANSITION_FALLBACK':
+    case 'ENERGY_RESOLUTION_COARSE':
+      return 'Numerical results may shift at finer resolution; compare shorter windows or alternative configurations before relying on them.';
+    default:
+      return 'Review the detail text before using this result operationally.';
+  }
+}
+
+/**
+ * Compute the full, deduplicated limitation list for a site + optional simulation.
+ * Mirrors reportWarnings() and disclosureCodes() so the UI, JSON report and CSV
+ * all surface the same limitations with the same codes.
+ */
+export function computeLimitations(site: LandingSite, sim: SimulationResult | null): Limitation[] {
+  const t = site.terrain;
+  const codes = disclosureCodes(site, sim);
+  const seen = new Set<string>();
+  const items: Limitation[] = [];
+
+  for (const code of codes) {
+    if (seen.has(code)) continue;
+    seen.add(code);
+    items.push({
+      code,
+      label: limitationLabel(code),
+      severity: limitationSeverity(code),
+      detail: limitationDetail(code, site, sim),
+      meansForDecisions: limitationMeansForDecisions(code, sim),
+    });
+  }
+  return items;
+}
+
+/**
+ * Machine-readable limitation block for exports: codes (semicolon-separated) plus
+ * the full item list with severity, detail and decision guidance.
+ */
+export function limitations(site: LandingSite, sim: SimulationResult | null): { codes: string[]; items: Limitation[] } {
+  const items = computeLimitations(site, sim);
+  return { codes: items.map((i) => i.code), items };
+}
+
 /** Compact, machine-readable disclosure codes repeated on every CSV row.
  *  Full text lives in the JSON report (keyed by the same analysis fingerprint). */
 export function disclosureCodes(site: LandingSite, sim: SimulationResult | null): string[] {
@@ -188,12 +363,13 @@ export function csvProvenanceColumns(): Record<string, string> {
   return {
     analysis_fingerprint: '', app_version: '', report_schema: '', site_id: '',
     analysis_status: '', data_confidence: '', terrain_kind: '', frame_transform: '',
-    horizon_scale: '', disclosures: '',
+    horizon_scale: '', disclosures: '', limitations: '',
   };
 }
 
 function provenanceRow(sim: SimulationResult, fingerprint: string): Record<string, string> {
   const t = sim.site.terrain;
+  const lim = limitations(sim.site, sim);
   return {
     analysis_fingerprint: shortFingerprint(fingerprint),
     app_version: APP_VERSION,
@@ -204,7 +380,8 @@ function provenanceRow(sim: SimulationResult, fingerprint: string): Record<strin
     terrain_kind: t.kind,
     frame_transform: t.frameTransform ?? 'none',
     horizon_scale: 'LOCAL',
-    disclosures: disclosureCodes(sim.site, sim).join(';'),
+    disclosures: lim.codes.join(';'),
+    limitations: lim.codes.join(';'),
   };
 }
 
@@ -370,6 +547,7 @@ export async function missionReportJSON(site: LandingSite, config: MissionConfig
     energyHistoryMethod: 'Rows are the event-aware integrator\'s own accepted adaptive-Simpson sub-interval boundaries (same generation integral, efficiencies, SOC bounds and depletion interpolation as the summary). generated_w is the interval average, not an instantaneous value. No intermediate interpolation.',
     horizonProfile: site.terrain,
     dataProvenance: dataProvenance(site),
+    limitations: limitations(site, sim ?? null),
     reproducibility,
   }, null, 2);
 }
