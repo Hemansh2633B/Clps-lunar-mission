@@ -185,8 +185,18 @@ try {
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await page.waitForTimeout(300);
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
-  await page.waitForTimeout(200);
-  assert(await page.locator('.terrain-inspection').innerText().then((t) => t.includes('PINNED')), 'surface inspection pins');
+  // The inspector only appears after the click has been raycast against the
+  // rebuilt mesh, which on a software-rendered runner can take a full frame or
+  // more. A fixed 200 ms sleep raced that render; waiting for the state the
+  // assertion is about is both deterministic and stricter. The assertion below
+  // is unchanged — it still fails fast if the panel never pins.
+  const inspectionPanel = page.locator('.terrain-inspection');
+  await inspectionPanel.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.terrain-inspection');
+    return !!el && el.textContent.includes('PINNED');
+  }, null, { timeout: 15000 * SCALE }).catch(() => { /* fall through: the assert reports the real state */ });
+  assert(await inspectionPanel.innerText().then((t) => t.includes('PINNED')), 'surface inspection pins');
 
   // OrbitControls drag + reset.
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55);

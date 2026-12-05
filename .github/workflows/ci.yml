@@ -107,10 +107,14 @@ jobs:
             sleep 2
           done
           curl -sf http://localhost:8000/api/config >/dev/null || (echo "dev stack failed"; cat /tmp/devfull-smoke.log; kill $DEVPID 2>/dev/null || true; exit 1)
-          node scripts/smoke-test.mjs --api-port 8000 --web-port 5173
-          SMOKE_STATUS=$?
+          node scripts/smoke-test.mjs --api-port 8000 --web-port 5173 2>&1 | tee /tmp/smoke.log
+          SMOKE_STATUS=${PIPESTATUS[0]}
           kill $DEVPID 2>/dev/null || true
           wait $DEVPID 2>/dev/null || true
+          if [ "$SMOKE_STATUS" -ne 0 ]; then
+            echo "::error title=Live-endpoint smoke test failed::node scripts/smoke-test.mjs exited with code $SMOKE_STATUS"
+            tail -n 40 /tmp/smoke.log | sed 's/^/::error::/'
+          fi
           exit $SMOKE_STATUS
 
   # Builds the real Vercel output with the official CLI (no credentials needed),
