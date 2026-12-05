@@ -35,6 +35,7 @@ import { MISSION_PRESETS, CUSTOM_PRESET_ID, matchingPresetId } from './data/miss
 import { formatUtcStamp } from './utils/utc';
 import type { WorkflowStepId } from './utils/workflow';
 import { CustomSiteModal, SettingsModal, HorizonTableModal, ShortcutsModal, type CustomSiteInput } from './components/Modals';
+import { FutureScopeModal } from './components/FutureScopeModal';
 import { download, missionReportJSON, timeseriesCSV, horizonCSV, summaryCSV, eventsCSV, energyHistoryCSV, comparisonCSV, comparisonJSON, exportInitiatedMessage, type ComparisonRow, type ExportKind } from './utils/export';
 import { analysisFingerprint } from './utils/analysisId';
 
@@ -90,6 +91,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [horizonOpen, setHorizonOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [futureScopeOpen, setFutureScopeOpen] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [activeTour, setActiveTour] = useState<GuidedScenario | null>(null);
   const [tourStep, setTourStep] = useState(0);
@@ -506,6 +509,8 @@ export default function App() {
         terrainActive={terrainView} onTerrain={() => { setDataView(false); setSpaceView(false); setTerrainView((v) => !v); }}
         spaceActive={spaceView} onSpace={() => { setDataView(false); setTerrainView(false); setCompareMode(false); setSpaceView((v) => !v); }}
         dataActive={dataView} onData={() => { setTerrainView(false); setSpaceView(false); setCompareMode(false); setDataView((v) => !v); }}
+        timelineOpen={timelineOpen} onToggleTimeline={() => setTimelineOpen((v) => !v)}
+        onFutureScope={() => setFutureScopeOpen(true)}
         onGuide={() => setGuideOpen(true)}
         onHelp={() => setOnboardingOpen(true)}
         onSettings={() => setSettingsOpen(true)} onShortcuts={() => setShortcutsOpen(true)}
@@ -583,7 +588,7 @@ export default function App() {
           <TelemetryPanel site={site} current={current} sim={missionSim.data} events={events} timeMs={timeMs} mode={mode} config={config} onSettings={() => setSettingsOpen(true)} loading={missionSim.loading} error={missionSim.error} progress={missionSim.progress} visibilityBlocked={instantBlocked} />
         </aside>
       </div>
-      {!spaceView && !dataView && (
+      {timelineOpen && !spaceView && !dataView && (
         <TimelineScrubber
           sim={activeSim.data} loading={activeSim.loading} window={win} timeMs={timeMs} onTime={setTimeMs}
           baselineMs={baselineMs} onBaseline={setBaselineMs} slipDays={slipDays} onSlip={setSlipDays} durationDays={config.durationDays}
@@ -618,6 +623,7 @@ export default function App() {
       {settingsOpen && <SettingsModal config={config} onChange={setConfig} onClose={() => setSettingsOpen(false)} />}
       {horizonOpen && <HorizonTableModal site={site} current={current} onClose={() => setHorizonOpen(false)} onExport={() => handleExport('horizon')} visibilityBlocked={instantBlocked} />}
       {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} onReopenWelcome={() => { setShortcutsOpen(false); setOnboardingOpen(true); }} />}
+      {futureScopeOpen && <FutureScopeModal onClose={() => setFutureScopeOpen(false)} />}
       <Onboarding open={onboardingOpen} onClose={dismissOnboarding} onDemo={startDemo} onRealDem={startRealDem} />
       <StoryTutorial controller={story} world={storyWorld} timeMs={timeMs} />
       <EducatorOverlay open={guideOpen} onClose={() => setGuideOpen(false)} active={activeTour} step={tourStep}
