@@ -108,7 +108,9 @@ export function horizonImportBlocked(mask: HorizonMask): string | null {
   if (!cls.recognized) {
     return `FRAME UNVERIFIED — ${cls.note} This horizon can be viewed in Terrain Lab but cannot be used for quantitative mission visibility until its reference frame is confirmed compatible with the IAU 2015 ephemeris frame.`;
   }
-  if (mask.mean_coverage_percent < 100) {
+  if (mask.mean_coverage_percent !== 100 ||
+      mask.ray_coverage_percent.length !== mask.elevations_deg.length ||
+      mask.ray_coverage_percent.some((coverage) => !Number.isFinite(coverage) || coverage !== 100)) {
     return 'Real DEM horizon has incomplete ray coverage. Download a wider crop or choose a covered location before using it in the mission planner.';
   }
   if (mask.elevations_deg.some((h) => h <= -89.9)) {

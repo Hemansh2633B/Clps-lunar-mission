@@ -1,0 +1,11 @@
+# Multiscale terrain: design proposal, not implemented
+
+The existing horizon is a local, sampled DEM product; it is not a regional horizon. This document is a design boundary, not an implemented feature or a validation claim.
+
+Keep separate source records and per-azimuth envelopes for local and regional DEMs, plus the independent body limb. Each record must retain the measured product identifier, checksum, frame, datum, units, native resolution, acquisition and coverage; resampling must not be represented as improved source resolution. Reject incompatible or unverified frame/datum combinations. Coverage must be tracked by azimuth and distance intervals, including NoData and footprint boundaries; empty coverage is unknown, not flat.
+
+For a spherical reference radius R, observer radial distance r₀ and sample radial distance r at central angle θ, its observer-frame elevation is `atan2(r cos θ − r₀, r sin θ)`. θ must come from the geodesic between the observer and the sample, not planar distance. At each azimuth, form a maximum over valid samples, with explicit angular and radial sampling limitations and conservative coverage. The local and regional envelopes remain separately inspectable. Their maximum is meaningful only when data are compatible and required coverage is established; the lunar-body limb remains separate. A discrete ray alone cannot prove that narrow or subpixel obstructions are absent. Pole meridians and azimuth conventions need explicit numerical tests.
+
+Uncertainty must use a documented error model and account for both observer and obstacle elevations, correlation, sample geometry and missing terrain. Product error grids must not automatically be treated as guaranteed bounds or statistical confidence intervals. Propagate justified bounds through a maximum envelope and clearance before classification; unknown or incomplete inputs remain indeterminate. Do not reinterpret azimuth-bin half-width as vertical error.
+
+Implementation requires bounded raster traversal in a worker or backend, tests for geometry/NoData/coverage, source inspection, and export compatibility. No source was validated live in this environment. DE441 support similarly requires an optional explicit provider with kernel checksum, coverage, frame/time-scale metadata and no silent fallback; no runtime provider is implemented by this proposal.

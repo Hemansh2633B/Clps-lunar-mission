@@ -396,3 +396,7 @@ unchanged).
   the site root, which is how Vercel serves it. Hosting under a sub-path
   (GitHub Pages project site) still needs the base-path asset fixes in
   [product-design.md](product-design.md).
+
+### v1.13 audit: companion uncertainty and coverage (2026-12-06)
+
+The existing ERR companion path does not independently establish matching pixel geometry, product error semantics or complete valid error samples; its `certified` wording must not be interpreted as proof of a hard bound or statistical confidence interval. Do not use the reported number to classify visibility until product labels and alignment, units, NoData and error semantics are independently validated. The current engine does not propagate it into a horizon bound. The v1.13 audit also found that rounded mean ray coverage can mask an incomplete individual ray; the import gate now examines every reported ray. See [baseline audit](implementation-history/v1.13-baseline-audit.md) and [real-data checks](verification/v1.13-real-data-verification.md).

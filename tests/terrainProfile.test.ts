@@ -66,6 +66,14 @@ describe('DEM horizon → mission profile', () => {
     expect(realSite.terrain.elevations).toEqual([1, 2, 3, 4]);
   });
 
+  it('rejects an incomplete or malformed ray even when the rounded mean is 100', () => {
+    expect(horizonImportBlocked(maskWith([1, 2, 3, 4], {
+      mean_coverage_percent: 100, ray_coverage_percent: [100, 100, 99.99, 100],
+    }))).toMatch(/incomplete ray coverage/i);
+    expect(horizonImportBlocked(maskWith([1, 2, 3, 4], { ray_coverage_percent: [100] }))).toMatch(/incomplete ray coverage/i);
+    expect(horizonImportBlocked(maskWith([1, 2, 3, 4], { ray_coverage_percent: [100, 100, NaN, 100] }))).toMatch(/incomplete ray coverage/i);
+  });
+
   it('exports DEM provenance and native-resolution horizon rows', async () => {
     const mask = maskWith(Array.from({ length: 72 }, (_, i) => Math.sin(i / 72 * Math.PI * 2) * 3), {}, 'MOON_ME DE421');
     const site = makeCustomSite({ name: 'DEM site', latitude: -89.5, longitude: 45, elevationM: -100, preset: 'flat', horizon: mask });
