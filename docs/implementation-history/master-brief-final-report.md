@@ -30,14 +30,15 @@ or a run ID behind it; the executing evidence lives in
 | 13 | `511aa91` | evidence for #12; criteria 22 and 23 → YES. |
 | 14 | `25f6d2f` | browser-suite hit-test repair (CI was red at the Terrain pin step). |
 
-Branch head `777954f`; 46 files changed, +2,524 / −108 against `1d9fddb`.
+Branch head `51eaa2f`; 46 files changed, +2,524 / −108 against `1d9fddb`.
 
 ## 2. Pull request
 
-- **PR #18** — open, `MERGEABLE`, head `777954f`, all five checks green
-  (run `47613427665`: quality, smoke, vercel-build, Browser E2E, SPICE validation).
-  Runs `47612466707` (`8d26ed3`) and `47611766710` (`25f6d2f`) were green too, so
-  the last three commits are each verified on their own.
+- **PR #18** — open and `MERGEABLE`. Every commit from `25f6d2f` onward has its own
+  fully green CI run, all five jobs (quality, smoke, vercel-build, Browser E2E,
+  SPICE validation): `47611766710`, `47612466707`, `47613427665`, `47614014968`.
+  Docs-only commits later in this PR run the same pipeline; read
+  `gh run list --branch arena/bece346b-clps-lunar-mission` for the current head.
 - **Not merged.** Merging was left to the owner; the session was never authorised
   to merge. Production therefore still serves `main` `5c521ee`.
 
@@ -178,7 +179,8 @@ all remain, and their browser suites are green.
 - Go: `go test ./backend/...` — 9 packages ok; `gofmt -l backend/` empty.
 - Typecheck, production build, `ci:check`: clean.
 - Browser E2E: full suite passes locally against a live dev+API server.
-- CI: run `47613427665` — all five jobs green on `777954f`.
+- CI: four consecutive fully green runs across the code and report commits
+  (`47611766710`, `47612466707`, `47613427665`, `47614014968`).
 - Criteria: **27 YES / 3 PARTIAL / 1 NO-by-decision** across 31 criteria
   (audit table, commit `09ed496`).
 - Deployment: PR preview `dpl_ER6ya44VkpwNQsKBftHMbeyqtgpR` is `READY` for
