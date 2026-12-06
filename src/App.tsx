@@ -10,6 +10,7 @@ import { cachedSimulation, requestSimulation, releaseSimulation } from './engine
 import { HeaderBar } from './components/HeaderBar';
 import { SiteCatalog } from './components/SiteCatalog';
 import { HorizonPanorama, type PanoramaOptions } from './components/HorizonPanorama';
+import { SurfacePanorama } from './components/SurfacePanorama';
 import { PolarMap, type MapLayers } from './components/PolarMap';
 import type { DataHubTab } from './components/DataHub';
 import { SiteBrief } from './components/SiteBrief';
@@ -86,6 +87,8 @@ export default function App() {
   const [hubTab, setHubTab] = useState<DataHubTab>('sources');
   const [scenarios, setScenarios] = useState<Scenario[]>(bootWs?.scenarios ?? []);
   const [panorama, setPanorama] = useState<PanoramaOptions>({ showTracks: true, showTerrain: true, sector: 'full' });
+  // 'chart' is the 360° horizon chart; 'surface' is the observer-height panorama.
+  const [horizonView, setHorizonView] = useState<'chart' | 'surface'>('chart');
   const [mapLayers, setMapLayers] = useState<MapLayers>({ grid: true, lighting: true, earthVector: true });
   const [customOpen, setCustomOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -555,7 +558,7 @@ export default function App() {
             </Suspense>
           ) : spaceView ? (
             <Suspense fallback={<div className="panel" style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--muted)' }}>Loading 3D space views…</div>}>
-              <SpaceView sites={sites} selectedId={site.id} onSelect={setSelectedId} timeMs={timeMs} onTime={setTimeMs} mode={mode} />
+              <SpaceView sites={sites} selectedId={site.id} onSelect={setSelectedId} timeMs={timeMs} onTime={setTimeMs} mode={mode} current={current} visibilityBlocked={instantBlocked} />
             </Suspense>
           ) : terrainView ? (
             <Suspense fallback={<div className="panel" style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--muted)' }}>Loading Terrain Lab…</div>}>
@@ -592,7 +595,13 @@ export default function App() {
                   </div>
                 </section>
               )}
-              <HorizonPanorama site={site} current={current} sim={activeSim.data} mode={mode} options={panorama} onOptions={setPanorama} visibilityBlocked={instantBlocked} />
+              <div className="view-switch" role="group" aria-label="Horizon view mode">
+                <button className={`btn sm ${horizonView === 'chart' ? 'active' : 'ghost'}`} aria-pressed={horizonView === 'chart'} onClick={() => setHorizonView('chart')}>Horizon chart</button>
+                <button className={`btn sm ${horizonView === 'surface' ? 'active' : 'ghost'}`} aria-pressed={horizonView === 'surface'} onClick={() => setHorizonView('surface')}>Surface panorama</button>
+              </div>
+              {horizonView === 'chart'
+                ? <HorizonPanorama site={site} current={current} sim={activeSim.data} mode={mode} options={panorama} onOptions={setPanorama} visibilityBlocked={instantBlocked} />
+                : <SurfacePanorama site={site} current={current} mode={mode} visibilityBlocked={instantBlocked} />}
               <div className="lower-grid">
                 <PolarMap sites={sites} selected={site} current={current} onSelect={setSelectedId} onPlaceCustom={placeCustom} layers={mapLayers} onLayers={setMapLayers} visibilityBlocked={instantBlocked} />
                 <SiteBrief site={site} current={current} onHorizonTable={() => setHorizonOpen(true)} onPin={pinCurrent} visibilityBlocked={instantBlocked} analysis={missionSim.data?.analysis ?? null} />

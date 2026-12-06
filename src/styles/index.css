@@ -555,6 +555,11 @@ input[type="range"].earth::-webkit-slider-thumb { background: var(--lagoon); }
 .workspace-context strong { color: var(--ink); font: 600 15px var(--font-display); }
 .workspace-context .mono { color: var(--dim); font-size: 10px; }
 .workspace-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.view-switch {
+  display: flex; gap: 0; padding: 6px 14px 0; background: var(--paper-2);
+  border-bottom: 1px solid var(--line); flex-wrap: wrap;
+}
+.view-switch .btn { border-radius: 0; }
 
 @media (max-width: 1200px) {
   .workspace { grid-template-columns: 224px minmax(0, 1fr) 264px; }
