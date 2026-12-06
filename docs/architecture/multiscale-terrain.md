@@ -1,6 +1,6 @@
-# Multiscale terrain: design proposal, not implemented
+# Multiscale terrain: experimental primitives and remaining design
 
-The existing horizon is a local, sampled DEM product; it is not a regional horizon. This document is a design boundary, not an implemented feature or a validation claim.
+The existing horizon is a local, sampled DEM product; it is not a regional horizon. This document describes a design boundary, not an integrated planner feature or real-data validation claim.
 
 Keep separate source records and per-azimuth envelopes for local and regional DEMs, plus the independent body limb. Each record must retain the measured product identifier, checksum, frame, datum, units, native resolution, acquisition and coverage; resampling must not be represented as improved source resolution. Reject incompatible or unverified frame/datum combinations. Coverage must be tracked by azimuth and distance intervals, including NoData and footprint boundaries; empty coverage is unknown, not flat.
 
@@ -9,3 +9,9 @@ For a spherical reference radius R, observer radial distance r₀ and sample rad
 Uncertainty must use a documented error model and account for both observer and obstacle elevations, correlation, sample geometry and missing terrain. Product error grids must not automatically be treated as guaranteed bounds or statistical confidence intervals. Propagate justified bounds through a maximum envelope and clearance before classification; unknown or incomplete inputs remain indeterminate. Do not reinterpret azimuth-bin half-width as vertical error.
 
 Implementation requires bounded raster traversal in a worker or backend, tests for geometry/NoData/coverage, source inspection, and export compatibility. No source was validated live in this environment. DE441 support similarly requires an optional explicit provider with kernel checksum, coverage, frame/time-scale metadata and no silent fallback; no runtime provider is implemented by this proposal.
+
+## Experimental sampled-ray primitives
+
+`src/terrain/multiscale.ts` provides a bounded great-circle ray sampling adapter (at most 50,000 points) and computes a spherical sampled-ray envelope from explicitly supplied distances and heights, preserves individual layer source IDs and native resolutions, checks frame and datum compatibility and unions declared radial coverage. Missing heights or gaps remain incomplete. If supplied **hard** observer and obstacle bounds include discretization/representation error, monotonic spherical geometry gives lower/upper envelopes by varying observer and obstacle heights in opposite directions. The maximum of the individual lower bounds and the maximum of upper bounds bound the maximum over the supplied samples. Body-limb threshold and body angular bounds are kept separate for clearance classification. These are interval bounds, not statistical confidence intervals.
+
+Coverage is a caller assertion and is not established by the module. Sampling a ray alone cannot prove continuous 2D terrain coverage or the absence of narrow ridges. Consequently this module is **not connected to the planner, Terrain Lab, exports or any DEM reader** and must not be used to claim visibility until a source-specific, validated traversal and defensible error/coverage model are integrated. Synthetic unit tests check pole ray orientation, algebra, gaps, NoData and a distant ridge; they are not validation against measured lunar terrain. Runtime is linear in supplied samples and storage in layers; no benchmark has been performed.
