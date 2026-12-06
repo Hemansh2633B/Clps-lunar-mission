@@ -403,3 +403,10 @@ used for scientific/educational visualization; asset provenance is recorded in
 > hard error bound. Grid alignment, NoData handling and provider error semantics
 > need further independent validation. Visibility remains nominal and local;
 > see [the audit](docs/implementation-history/v1.13-baseline-audit.md).
+
+> **Regional inspection (work in progress):** Terrain Lab can sample a
+> configured regional DEM along bounded geodesic rays and compare the sampled
+> maxima with the local mask. Missing samples remain missing. This is not a
+> complete regional visibility model and does not change mission results; no
+> regional source is bundled or newly verified. See
+> [multiscale terrain](docs/architecture/multiscale-terrain.md).

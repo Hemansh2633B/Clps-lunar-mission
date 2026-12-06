@@ -106,8 +106,7 @@ PGDA for real from a machine with network access; they have not been run.
   unlisted projections are refused. Convert with GDAL first.
 - **The Horizons comparison covers one site and three weeks** (Shackleton rim,
   December 2026). Agreement elsewhere is expected, not demonstrated.
-- **Local horizon only.** Acquiring a LOLA subset does not make the horizon
-  regional; subsets cover at most the 20 km analysis radius.
+- **Mission horizon remains local only.** Terrain Lab offers nominal sampled regional inspection from an operator-configured DEM, but it does not establish complete coverage or change mission visibility. Acquisition subsets cover at most the 20 km analysis radius.
 - **Catalogue blanks are real.** Many reference-frame, vertical-datum, version
   and usage-terms fields read *Not confirmed* because the provider pages
   retrieved did not state them. They were not filled in.
