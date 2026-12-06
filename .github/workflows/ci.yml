@@ -14,7 +14,8 @@ jobs:
   # Ordinary CI never depends on NASA/JPL/LROC network availability: service
   # integrations are exercised against recorded fixtures (backend/horizons/testdata,
   # tests/golden). Optional live tests are opt-in (CHANDRA_LIVE_TESTS=1) and never
-  # run here. The application, its tests and its deployment are Python-free.
+  # run on push or pull_request. Explicit dispatch runs separately below.
+  # The application, its tests and its deployment are Python-free.
   quality:
     name: Typecheck · build · unit · geometry · native backend · parity
     runs-on: ubuntu-latest
@@ -172,6 +173,24 @@ jobs:
         run: |
           echo "::notice title=Live test outcomes::NASA: $NASA; JPL: $JPL"
           test "$NASA" = success && test "$JPL" = success
+
+  production-readonly:
+    name: Opt-in production read-only HTTP checks
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Frontend, health and config (no changes)
+        run: |
+          set +e
+          node scripts/production-readonly-check.mjs 2>&1 | tee /tmp/production-readonly.log
+          result=${PIPESTATUS[0]}
+          while IFS= read -r line; do
+            line=${line//'%'/'%25'}
+            echo "::notice title=Production read-only::$line"
+          done < /tmp/production-readonly.log
+          exit "$result"
 
   # Builds the real Vercel output with the official CLI (no credentials needed),
   # checks the generated routing table and EXECUTES the compiled Go function
