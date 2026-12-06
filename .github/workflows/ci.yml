@@ -159,6 +159,7 @@ jobs:
           npx tsx scripts/live-science-verification.ts 2>&1 | tee /tmp/live-jpl.log
           result=${PIPESTATUS[0]}
           while IFS= read -r line; do
+            [[ "$line" == SUMMARY* ]] || continue
             line=${line//'%'/'%25'}
             echo "::notice title=JPL live test::$line"
           done < /tmp/live-jpl.log

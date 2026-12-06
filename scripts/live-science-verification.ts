@@ -24,8 +24,16 @@ for (const id of ids) for (const epoch of epochs) {
       if (!table) throw new Error(`Missing Horizons ${target} table`);
       return { target, provenance: table, comparison: compareWithHorizons(site, target, table) };
     });
-    entry.status = 'PASS'; entry.service = result.service; entry.conventions = result.conventions; entry.comparisons = comparisons;
-  } catch (error) { failed++; entry.status = 'BLOCKED_OR_FAILED'; entry.error = error instanceof Error ? error.message : String(error); }
+    const accepted = comparisons.every(({ comparison }) => comparison.verdict === 'agree');
+    if (!accepted) failed++;
+    entry.status = accepted ? 'AGREE' : 'OUTSIDE_TOLERANCE'; entry.service = result.service; entry.conventions = result.conventions; entry.comparisons = comparisons;
+    // Keep each summary below the GitHub annotation size limit; the full response remains in the job log.
+    console.log('SUMMARY ' + JSON.stringify({ site: id, epoch, checkedUtc: entry.checkedUtc, status: entry.status,
+      comparisons: comparisons.map(({ target, provenance, comparison }) => ({ target, source: provenance.ephemeris_source,
+        frame: provenance.center_frame, sha256: provenance.response_sha256, retrievedUtc: provenance.retrieved_utc,
+        verdict: comparison.verdict, samples: comparison.rows.length, maxSeparationDeg: comparison.maxSeparationDeg,
+        maxAbsElevationDeg: comparison.maxAbsElevationDeg, maxAbsRangeKm: comparison.maxAbsRangeKm })) }));
+  } catch (error) { failed++; entry.status = 'BLOCKED_OR_FAILED'; entry.error = error instanceof Error ? error.message : String(error); console.log('SUMMARY ' + JSON.stringify({ site: id, epoch, status: entry.status, error: entry.error })); }
   console.log(JSON.stringify(entry));
 }
-if (failed) { console.error(`${failed} live Horizons comparisons blocked or failed.`); process.exitCode = 1; }
+if (failed) { console.error(`${failed} live Horizons comparisons blocked or outside tolerance.`); process.exitCode = 1; }
