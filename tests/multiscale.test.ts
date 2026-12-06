@@ -44,6 +44,12 @@ describe('spherical multiscale envelope primitives (mathematical fixtures)', () 
     expect(combineRadialLayers(obs, [{ ...l, source: { ...l.source, validated: false } }], 100, 1000).status).toBe('INVALID_SOURCE');
     expect(combineRadialLayers(obs, [{ ...l, samples: [s(500, 0), s(100, 0)] }], 100, 1000).status).toBe('INVALID_SOURCE');
   });
+  it('rejects layers extending beyond the requested interval rather than classifying an outside ridge', () => {
+    const extended = layer(100, 2000, [s(100, 0), s(1000, 0), s(2000, 1000)]);
+    const result = combineRadialLayers(obs, [extended], 100, 1000);
+    expect(result.status).toBe('INVALID_SOURCE');
+    expect(classifyClearance(result, 1, 0, -90, 0)).toBe('INVALID_SOURCE');
+  });
   it('traverses geodesic rays near the pole without inventing coverage', () => {
     const pole = { latitudeDeg: -90, longitudeDeg: 45, lunarRadiusM: R };
     const p = destinationAlongRay(pole, 0, 1000);

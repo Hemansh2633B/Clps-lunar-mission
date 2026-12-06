@@ -67,6 +67,8 @@ export function sphericalElevationDeg(lunarRadiusM: number, datumRadiusM: number
 /** Combine disjoint or overlapping sampled layers. Missing intervals never imply flat terrain.
  * Layer envelopes describe only supplied samples; they do not establish continuous
  * visibility unless the caller has separately justified the complete-coverage assertion.
+ * Layers must be restricted to the requested interval: a ridge outside it must
+ * never contribute to a lower bound used to classify that interval obstructed.
  */
 export function combineRadialLayers(observer: Observer, layers: RadialLayer[], requiredStartM: number, requiredEndM: number): CombinedEnvelope {
   const invalid = (): CombinedEnvelope => ({ status: 'INVALID_SOURCE', layers: [], nominalDeg: null, lowerDeg: null, upperDeg: null });
@@ -74,7 +76,7 @@ export function combineRadialLayers(observer: Observer, layers: RadialLayer[], r
   const out: LayerEnvelope[] = [];
   for (const layer of layers) {
     const src = layer.source;
-    if (!src.validated || (!src.synthetic && !classifyFrame(src.frame).recognized) || !src.id.trim() || src.frame !== observer.frame || src.datumRadiusM !== observer.datumRadiusM || !finite(src.resolutionM) || src.resolutionM <= 0 || !finite(layer.startM) || !finite(layer.endM) || layer.startM <= 0 || layer.endM <= layer.startM || layer.endM >= Math.PI * observer.lunarRadiusM / 2 || !layer.samples.length) return invalid();
+    if (!src.validated || (!src.synthetic && !classifyFrame(src.frame).recognized) || !src.id.trim() || src.frame !== observer.frame || src.datumRadiusM !== observer.datumRadiusM || !finite(src.resolutionM) || src.resolutionM <= 0 || !finite(layer.startM) || !finite(layer.endM) || layer.startM < requiredStartM || layer.endM > requiredEndM || layer.endM <= layer.startM || layer.endM >= Math.PI * observer.lunarRadiusM / 2 || !layer.samples.length) return invalid();
     let nominal: number | null = null, lower: number | null = null, upper: number | null = null;
     let complete = layer.coverageComplete;
     let bounded = isBound(observer.elevationErrorBoundM);
