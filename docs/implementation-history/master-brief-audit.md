@@ -17,7 +17,7 @@ Read with [../verification.md](../verification.md) (executed gates) and
 | Frontend | React 19 + Vite + Three.js, 83 TS/TSX modules |
 | CI at audit start | **red** — a workflow YAML parse error meant no job had ever run |
 | CI now | **green**, all five jobs, PR #17 |
-| Unit tests | 420 passing / 42 files (407 at audit start) |
+| Unit tests | 427 passing / 43 files (407 at audit start) |
 
 ## Acceptance criteria: measured state
 
@@ -25,10 +25,10 @@ Legend: **YES** = implemented *and* has executing evidence in this repo.
 **PARTIAL** = implemented but narrower than the brief asks, or without
 validation evidence. **NO** = not present.
 
-Tally at commit `ecd181e`: **25 YES** (20 outright, 2 bounded, 3 delivered in
-this branch), **5 PARTIAL** (3, 6, 7, 22, 23), **1 NO by decision** (30,
-battery/SoC simulation — an explicit scope removal). Criterion 18 moved from
-PARTIAL to YES with the schedule table.
+Tally at commit `09ed496`: **27 YES** (20 outright, 2 bounded, 5 delivered in
+this branch), **3 PARTIAL** (3 DE441 kernel, 6 precompute cache, 7 persistent
+ephemeris cache), **1 NO by decision** (30, battery/SoC simulation — an explicit
+scope removal). Criteria 18, 22 and 23 moved from PARTIAL to YES in this branch.
 
 | # | Criterion | State | Evidence / gap |
 |---|---|---|---|
@@ -53,8 +53,8 @@ PARTIAL to YES with the schedule table.
 | 19 | Multi-site comparison | **YES** | `ComparisonMatrix`, comparison CSV/JSON, `tests/comparison-*.test.ts` |
 | 20 | Three.js lunar terrain | **YES** | `src/terrain/terrainMesh.ts`, `TerrainLab` |
 | 21 | Orbital view | **YES** | `PlanetViewer` + `PolarMap` |
-| 22 | Surface view | **PARTIAL** | Terrain Lab oblique/top camera presets give a surface perspective of the local DEM; there is no dedicated "observer standing on the surface" panorama renderer |
-| 23 | Sky view | **PARTIAL** | `HorizonPanorama` is a 360° azimuth/elevation sky+terrain chart with Sun/Earth tracks and obstruction — functionally a sky view, but a 2D chart, not a 3D sky dome |
+| 22 | Surface view | **YES** | `SurfacePanorama` (commit `09ed496`): observer-height panorama drawn from the same `TerrainProfile` the visibility engine samples — the silhouette *is* `terrainElevationAt`, so the picture cannot disagree with the tables. Each body is compared to the ridge in its own azimuth, clearance is stated per body, yaw/FOV are controllable, and the model exposes `disagreements()` rather than hiding a mismatch. Carries the profile provenance (illustrative mask vs real DEM) into the caption |
+| 23 | Sky view | **YES** | Two complementary views: the pre-existing 360° `HorizonPanorama` chart, and `SkyDome` (commit `09ed496`) — an observer-centred three.js hemisphere with the horizon profile extruded into a ground ring at true angular scale, drag-to-look, wheel zoom, celestial graticule, and a WebGL-unavailable fallback that states the numbers instead of showing an empty frame |
 | 24 | Mission-control dashboard | **YES** | `TelemetryPanel` + `SiteBrief` update on site/time/config change; no decorative values |
 | 25 | Data provenance + confidence indicators | **YES** | 4 confidence tiers, `ProvenanceIndicator`, blocked-state gating |
 | 26 | Scientific report generation | **YES** | JSON + 6 CSVs, fingerprints, schema 2.1.0 |
@@ -116,9 +116,7 @@ fields, timeline-strip display, and 10 reconciliation tests.
    `ecd181e`: `MissionWindowSchedule` + `src/engine/windowSchedule.ts`.
 2. **DE441 kernel path** (criterion 3): config + coverage validation + A/B
    comparison against the current engine; no tier change without evidence.
-3. **Surface view** (criterion 22): observer-height panorama from the same
-   horizon profile the visibility engine uses, so the picture and the numbers
-   cannot diverge.
-4. **Sky dome** (criterion 23): 3D rendering of `HorizonPanorama`'s data.
+3. ~~**Surface view** (criterion 22)~~ — **done**, commit `09ed496`.
+4. ~~**Sky dome** (criterion 23)~~ — **done**, commit `09ed496`.
 5. Persistent ephemeris/sample cache (criterion 7) if profiling shows it
    matters on ordinary hardware.

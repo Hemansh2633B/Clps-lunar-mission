@@ -6,6 +6,39 @@ validation, and passed from skipped — a skipped SPICE test is never reported
 as a passed validation. See `docs/scientific-method.md` for the method and its
 limits, and `docs/known-issues.md` for open engineering findings.
 
+## Surface panorama and sky dome — executed evidence (2026-12-05)
+
+Commit `09ed496` on `arena/bece346b-clps-lunar-mission`. No scientific
+equation, threshold, schema field or confidence gate changed.
+
+**What was added.** `SurfacePanorama` (observer-height panorama) and `SkyDome`
+(observer-centred 3D hemisphere). Both read the *same* `TerrainProfile` the
+visibility engine samples, via a new pure module `src/engine/surfacePanorama.ts`,
+so a body drawn behind the ridge is behind the ridge for the numbers too.
+
+**Executed.**
+
+| Check | Command | Result |
+|---|---|---|
+| Unit tests | `npx vitest run` | **427 passed / 43 files** |
+| Surface model | `npx vitest run tests/surface-panorama.test.ts` | 7 passed |
+| Types / build | `npm run typecheck`, `npm run build` | exit 0, built in 8.4 s |
+| Surface panorama, browser | live dev server + local chromium, Shackleton rim | ridge **5.06° @ 162°**, Sun 1.35°, Earth 6.22°; chips, labels and the `aria-label` all read from the sample; yaw slider 45° → 200° re-renders the correct sector; **zero page errors** |
+| Sky dome, browser | same session, Moon 3D → Sky dome | WebGL context created, `__CHANDRA_SKYDOME__` reports Sun az 44.7°/el 1.3° and Earth az 353.0°/el 6.2°, both inside the engine verdict; drag changed yaw 44.7° → 339.7°; **zero page errors** |
+
+**What the tests actually pin down.** That the silhouette samples the profile with
+the engine's azimuth convention; that clearance is measured against the ridge in
+*both* the model and the engine's own `terrainElevationAt`; that the gated state is
+recorded rather than silently dropped; that provenance (illustrative mask vs real
+DEM) is carried through; and that a 30-day sweep at Shackleton rim crosses both
+`clear` and `blocked` Sun states, so a model that always answered "visible" would
+fail.
+
+**Limits.** The dome was exercised through a software rasteriser in one local
+browser; that is not a cross-GPU or cross-browser rendering guarantee. Neither view
+adds terrain data: with an illustrative mask both say so in the provenance line,
+and terrain-accuracy claims still depend on loading a real DEM in the Terrain Lab.
+
 ## Mission-window schedule UI — executed evidence (2026-12-05)
 
 Commit `ecd181e` on `arena/bece346b-clps-lunar-mission`. No scientific
