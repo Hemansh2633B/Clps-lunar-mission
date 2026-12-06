@@ -216,3 +216,17 @@ export interface SunPosition {
   elevationDeg: number;
   source: 'manual' | 'ephemeris';
 }
+
+/** Sampled regional DEM result; sampled counts do not establish continuous coverage. */
+export interface RegionalHorizon {
+  latitude: number; longitude: number; observer_elevation_m: number; eye_height_m: number;
+  start_m: number; end_m: number; step_m: number; azimuth_step_deg: number;
+  source: TerrainSource; ground_resolution_m_at_observer: [number, number];
+  rays: { azimuth_deg: number; nominal_elevation_deg: number | null; max_obstacle_range_m: number | null; valid_samples: number; total_samples: number }[];
+  model: string; coverage_note: string;
+}
+export interface RegionalRequest {
+  latitude: number; longitude: number; observer_elevation_m: number; eye_height_m: number;
+  observer_frame: string; datum_radius_m: number; observer_lunar_radius_m: number;
+  start_m: number; end_m: number; step_m: number; azimuth_step_deg: number; dataset_id?: string;
+}

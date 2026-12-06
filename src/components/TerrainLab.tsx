@@ -3,12 +3,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Box, Crosshair, Download, Layers, Mountain, Play, RotateCcw, Sun, AlertTriangle, MapPin } from 'lucide-react';
 import type { AppMode, LandingSite } from '../types/mission';
-import type { DatasetsResponse, HorizonMask, SurfaceInspection, SunPosition, TerrainConfig, TerrainData, TerrainExample, TerrainMode, TerrainQuality } from '../terrain/types';
+import type { DatasetsResponse, HorizonMask, SurfaceInspection, SunPosition, TerrainConfig, TerrainData, TerrainExample, TerrainMode, TerrainQuality, RegionalHorizon } from '../terrain/types';
 import { terrainApi } from '../terrain/api';
 import { CONFIGURED_DATASET, datasetParam, pickDataset } from '../terrain/datasets';
 import { TerrainDataPanel } from './TerrainDataPanel';
 import { syntheticTerrain, SYNTHETIC_WARNING } from '../terrain/synthetic';
 import { horizonFromGrid } from '../terrain/horizon';
+import { regionalComparison, regionalInspection } from '../terrain/regional';
+import { APP_VERSION } from '../version';
 import { createTerrain, disposeTerrain, setExaggeration, createAnnotations, disposeAnnotations, interpolateSample, type TerrainMesh } from '../terrain/terrainMesh';
 import { LightingController, sunDirection } from '../terrain/lighting';
 import { horizonImportBlocked } from '../terrain/missionProfile';
@@ -93,7 +95,14 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
   const [manualEl, setManualEl] = useState(2.5);
   const [inspection, setInspection] = useState<SurfaceInspection | null>(null);
   const [horizon, setHorizon] = useState<HorizonMask | null>(null);
-  const [horizonLoading, setHorizonLoading] = useState(false);
+  const [horizonLoading, setHorizonLoading] = useState(false); 
+  const [regional, setRegional] = useState<RegionalHorizon | null>(null);
+  const [regionalLoading, setRegionalLoading] = useState(false);
+  const [regionalDatasetId, setRegionalDatasetId] = useState('');
+  const [regionalEndKm, setRegionalEndKm] = useState(50);
+  const [regionalStepM, setRegionalStepM] = useState(500);
+  const regionalSeq = useRef(0);
+  const clearRegional = useCallback(() => { regionalSeq.current++; setRegional(null); setRegionalLoading(false); }, []);
   const [azStep, setAzStep] = useState(2);
   const [eyeHeight, setEyeHeight] = useState(2);
   const [datasets, setDatasets] = useState<DatasetsResponse | null>(null);
@@ -427,6 +436,7 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
   const build = useCallback(async (override?: Partial<typeof form>, datasetOverride?: string) => {
     const f = { ...form, ...override };
     const seq = ++buildSeqRef.current;
+    clearRegional();
     setLoading(true);
     setError(null);
     try {
@@ -455,7 +465,7 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
     } finally {
       if (seq === buildSeqRef.current) setLoading(false);
     }
-  }, [form, backendOnline]);
+  }, [form, backendOnline, clearRegional]);
 
   // The initial model must be built exactly once when the backend status is
   // known (and again only if that status changes), never on every render.
@@ -472,6 +482,7 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
 
   const computeHorizon = useCallback(async () => {
     if (!data) return;
+    clearRegional();
     setHorizonLoading(true);
     setError(null);
     try {
@@ -486,7 +497,54 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
     } finally {
       setHorizonLoading(false);
     }
-  }, [data, backendOnline, azStep, eyeHeight]);
+  }, [data, backendOnline, azStep, eyeHeight, clearRegional]);
+
+  const computeRegional = useCallback(async () => {
+    if (!data || !horizon || data.synthetic || horizonImportBlocked(horizon)) return;
+    const seq = ++regionalSeq.current;
+    setRegional(null); setRegionalLoading(true); setError(null);
+    try {
+      const result = await terrainApi.regionalHorizon({
+        latitude: data.latitude, longitude: data.longitude, observer_elevation_m: data.landing_elevation_m,
+        eye_height_m: horizon.eye_height_m, observer_frame: data.source.lunar_reference_frame ?? '',
+        datum_radius_m: data.source.elevation_reference_radius_m, observer_lunar_radius_m: data.source.lunar_radius_m,
+        start_m: horizon.horizon_radius_km * 1000, end_m: regionalEndKm * 1000, step_m: regionalStepM,
+        azimuth_step_deg: horizon.azimuth_step_deg, dataset_id: datasetParam(regionalDatasetId || data.source.dataset_id || CONFIGURED_DATASET),
+      });
+      // Validate alignment before showing any combined sampled values.
+      regionalComparison(horizon, result);
+      if (seq === regionalSeq.current) setRegional(result);
+    } catch (err) {
+      if (seq === regionalSeq.current) setError(err instanceof Error ? err.message : String(err));
+    } finally { if (seq === regionalSeq.current) setRegionalLoading(false); }
+  }, [data, horizon, regionalDatasetId, regionalEndKm, regionalStepM]);
+
+  const exportRegional = useCallback((format: 'json' | 'csv') => {
+    if (!horizon || !regional) return;
+    const inspection = regionalInspection(horizon, regional, APP_VERSION);
+    if (format === 'json') {
+      download('chandra-regional-inspection.json', JSON.stringify(inspection, null, 2), 'application/json');
+    } else {
+      const rows = inspection.rows.map(row => ({
+        format: inspection.format, app_version: APP_VERSION, classification: inspection.classification,
+        latitude_deg: regional.latitude, longitude_deg: regional.longitude,
+        local_source: horizon.source.filename, local_frame: horizon.source.lunar_reference_frame ?? '',
+        local_provenance_json: JSON.stringify(horizon.source.provenance ?? null),
+        local_grid_spacing_m: horizon.grid_spacing_m, local_horizon_radius_km: horizon.horizon_radius_km,
+        regional_source: regional.source.filename, regional_dataset_id: regional.source.dataset_id ?? '',
+        regional_frame: regional.source.lunar_reference_frame ?? '', datum_radius_m: regional.source.elevation_reference_radius_m,
+        regional_provenance_json: JSON.stringify(regional.source.provenance ?? null),
+        source_resolution_m_x: regional.ground_resolution_m_at_observer[0], source_resolution_m_y: regional.ground_resolution_m_at_observer[1],
+        regional_start_m: regional.start_m, regional_end_m: regional.end_m, regional_step_m: regional.step_m,
+        eye_height_m: regional.eye_height_m, observer_elevation_m: regional.observer_elevation_m,
+        azimuth_deg: row.azimuth, local_elevation_deg: row.localDeg, regional_elevation_deg: row.regionalDeg,
+        sampled_max_elevation_deg: row.sampledMaxDeg, valid_samples: row.validSamples, total_samples: row.totalSamples,
+        vertical_uncertainty: 'unavailable', disclaimer: inspection.disclaimer,
+      }));
+      download('chandra-regional-inspection.csv', toCSV(rows), 'text/csv');
+    }
+    notify('Regional sampled inspection exported; not a mission report');
+  }, [horizon, regional, notify]);
 
   const exportHorizon = useCallback(() => {
     if (!horizon) return;
@@ -546,7 +604,10 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
 
   const educator = mode === 'educator';
   const stats = data?.statistics;
-  const importBlock = horizon ? horizonImportBlocked(horizon) : null;
+  const importBlock = horizon ? horizonImportBlocked(horizon) : null; 
+  const regionalRows = regional && horizon ? regionalComparison(horizon, regional) : [];
+  const regionalInputValid = Number.isFinite(regionalEndKm) && regionalEndKm <= 200 && regionalEndKm > (horizon?.horizon_radius_km ?? 0) && Number.isFinite(regionalStepM) && regionalStepM >= 50 && regionalStepM <= 10000;
+
   const formError = !Number.isFinite(form.latitude) || form.latitude < -90 || form.latitude > 90
     ? 'Latitude must be between −90° and +90°.'
     : !Number.isFinite(form.longitude) || form.longitude < -180 || form.longitude > 360
@@ -680,6 +741,34 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
                 <div style={{ fontSize: 9, color: 'var(--solar)', marginTop: 6, lineHeight: 1.4 }}>{horizon.frame_note}</div>
               </div>
             )}
+          </div>
+
+          <div aria-label="Regional terrain horizon">
+            <div className="panel-title" style={{ marginBottom: 6 }}><Layers size={12} /> Regional sampled horizon</div>
+            <p style={{ fontSize: 10, color: 'var(--dim)', lineHeight: 1.45 }}>Uses an existing, separately selected DEM. Regional sampling is nominal only; gaps and unresolved terrain remain unknown. It does not update mission visibility.</p>
+            <div className="field"><label htmlFor="regional-dataset">Regional DEM</label>
+              <select id="regional-dataset" className="input" value={regionalDatasetId} onChange={e => { clearRegional(); setRegionalDatasetId(e.target.value); }}>
+                <option value="">Same dataset as local DEM</option>
+                {(datasets?.datasets ?? []).filter(d => d.ready).map(d => <option key={d.id} value={d.id}>{d.id} · {d.source?.filename ?? 'configured'}</option>)}
+              </select>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <div className="field"><label htmlFor="regional-end">Outer radius km</label><input id="regional-end" className="input mono" type="number" min={1} max={200} value={regionalEndKm} onChange={e => { clearRegional(); setRegionalEndKm(Number(e.target.value)); }} /></div>
+              <div className="field"><label htmlFor="regional-step">Ray step m</label><input id="regional-step" className="input mono" type="number" min={50} max={10000} value={regionalStepM} onChange={e => { clearRegional(); setRegionalStepM(Number(e.target.value)); }} /></div>
+            </div>
+            <button className="btn sm" style={{ width: '100%' }} disabled={!backendOnline || !data || data.synthetic || !horizon || !!importBlock || !regionalInputValid || regionalLoading} onClick={() => void computeRegional()}>{regionalLoading ? 'Sampling regional DEM…' : 'Sample regional horizon'}</button>
+            {regional && <div style={{ fontSize: 10, lineHeight: 1.45, marginTop: 6 }}>
+              <div>Source: {regional.source.dataset_id ?? regional.source.filename} · frame {regional.source.lunar_reference_frame} · datum radius {regional.source.elevation_reference_radius_m} m</div>
+              <div>Native resolution near observer: {regional.ground_resolution_m_at_observer.map(v => v.toFixed(1)).join(' × ')} m · range {(regional.start_m / 1000).toFixed(2)}–{(regional.end_m / 1000).toFixed(2)} km · sample step {regional.step_m} m.</div>
+              <div style={{ color: 'var(--solar)' }}>Coverage classification: INCOMPLETE_COVERAGE. {regional.coverage_note} Vertical uncertainty: unavailable. Lunar-body occultation remains separate. Geometric visibility is not RF connectivity.</div>
+              <div style={{ display: 'flex', gap: 4, marginTop: 6 }}>
+                <button className="btn sm" onClick={() => exportRegional('json')}>Regional JSON</button>
+                <button className="btn sm" onClick={() => exportRegional('csv')}>Regional CSV</button>
+              </div>
+              <details><summary>Inspect sampled local / regional values</summary>
+                <div style={{ maxHeight: 180, overflow: 'auto' }}><table><thead><tr><th>Az °</th><th>Local °</th><th>Regional °</th><th>Sampled max °</th><th>Samples</th></tr></thead><tbody>{regionalRows.map(row => <tr key={row.azimuth}><td>{row.azimuth}</td><td>{row.localDeg.toFixed(3)}</td><td>{row.regionalDeg?.toFixed(3) ?? '—'}</td><td>{row.sampledMaxDeg?.toFixed(3) ?? '—'}</td><td>{row.validSamples}/{row.totalSamples}</td></tr>)}</tbody></table></div>
+              </details>
+            </div>}
           </div>
         </aside>
 

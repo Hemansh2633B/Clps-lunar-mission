@@ -25,7 +25,9 @@
     "lola:subset": "node scripts/go-run.mjs chandra-lola",
     "fixture:lola": "node scripts/go-run.mjs chandra-fixture",
     "vercel:check": "node scripts/vercel-check.mjs",
-    "ci:check": "node scripts/ci-workflow-check.mjs"
+    "ci:check": "node scripts/ci-workflow-check.mjs",
+    "fixture:regional": "node scripts/regional-fixture.mjs",
+    "test:regional-browser": "node scripts/regional-browser-test.mjs"
   },
   "dependencies": {
     "@fontsource/fraunces": "^5.3.0",
