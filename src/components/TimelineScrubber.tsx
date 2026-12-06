@@ -4,6 +4,7 @@ import type { AnalysisAssessment, EvaluatedSample, MissionSummary, SimulationRes
 import { timelineDescription } from '../utils/a11y';
 import { DAY_MS, clamp, formatDate, formatUTC } from '../engine/constants';
 import { UtcDateTimeInput } from './UtcDateTimeInput';
+import { MissionWindowSchedule } from './MissionWindowSchedule';
 
 interface Props {
   sim: SimulationResult | null;
@@ -192,6 +193,11 @@ export function TimelineScrubber(props: Props) {
           </div>}
         </div>
       </div>
+      <MissionWindowSchedule
+        summary={missionSummary}
+        sampling={sampling ?? null}
+        visibilityBlocked={missionAnalysis ? !missionAnalysis.quantitativeEligible : false}
+      />
       {sampling && (
         <div className="mono" style={{ padding: '3px 12px 6px', fontSize: 9.5, color: 'var(--muted)', borderTop: '1px dashed var(--border)', display: 'flex', gap: 10, flexWrap: 'wrap' }}
           title="Visibility percentages and gaps integrate refined transition timestamps (adaptive bisection), not the coarse sample grid.">

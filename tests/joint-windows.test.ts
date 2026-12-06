@@ -141,3 +141,51 @@ describe('window calculations are sampling-aware and not naive sample counts', (
     expect(summary.windows!.sun.length).toBeGreaterThan(1);
   });
 });
+
+describe('schedule view model', () => {
+  it('reports the same totals the table renders, from the real engine output', async () => {
+    const { scheduleModel, durationLabel } = await import('../src/engine/windowSchedule');
+    const { summary } = summarize(siteById('shackleton-rim')!, 30);
+
+    const joint = scheduleModel(summary, 'combined');
+    expect(joint.count).toBe(summary.windows!.combined.length);
+    expect(joint.totalMs).toBe(0 + summary.windows!.combined.reduce((a, w) => a + (w.endMs - w.startMs), 0));
+    expect(joint.pct).toBeCloseTo(summary.combinedPct, 1);
+    expect(joint.capped).toBe(false);
+
+    // The Sun track of a continuously-lit 10-day window must read 100%, not 0% — the
+    // exact case that looked wrong on screen until it was verified against sunset/rise.
+    const sun = scheduleModel(summary, 'sun');
+    expect(sun.pct).toBeCloseTo(summary.illuminationPct, 1);
+    expect(durationLabel(sun.longestMs)).toMatch(/d$/);
+  });
+
+  it('falls back to the summary percentage when the list hits the export cap', async () => {
+    const { scheduleModel, WINDOW_EXPORT_CAP } = await import('../src/engine/windowSchedule');
+    // A synthetic summary with more windows than the export cap keeps.
+    const start = Date.parse('2026-09-01T00:00:00Z');
+    const windows = Array.from({ length: WINDOW_EXPORT_CAP + 5 }, (_, i) => ({
+      startMs: start + i * 2 * 3_600_000,
+      endMs: start + i * 2 * 3_600_000 + 3_600_000,
+    }));
+    const fake = {
+      combinedPct: 42.5, illuminationPct: 60, dtePct: 70, durationHours: 720,
+      windows: { sun: windows, earth: windows, combined: windows, relay: [] },
+    } as unknown as MissionSummary;
+
+    const m = scheduleModel(fake, 'combined');
+    expect(m.capped).toBe(true);
+    expect(m.pctFromSummary).toBe(true);
+    // Summing the truncated array would give ~14%; the summary is authoritative.
+    expect(m.pct).toBeCloseTo(42.5, 6);
+  });
+
+  it('durationLabel never renders a negative or NaN duration', async () => {
+    const { durationLabel } = await import('../src/engine/windowSchedule');
+    expect(durationLabel(-5)).toBe('0 min');
+    expect(durationLabel(Number.NaN)).toBe('0 min');
+    expect(durationLabel(30 * 60_000)).toBe('30 min');
+    expect(durationLabel(5 * 3_600_000)).toBe('5.0 h');
+    expect(durationLabel(72 * 3_600_000)).toBe('3.0 d');
+  });
+});
