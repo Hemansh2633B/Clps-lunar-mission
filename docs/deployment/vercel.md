@@ -177,6 +177,29 @@ What exists today:
 | Deployment Protection behaviour | **NOT TESTED here** — `ssoProtection` is `all_except_custom_domains`; boot-time behavior needs a browser session |
 | Live API requests (`/api/health`, `/api/config`, one Horizons query, one LOLA plan, imagery layers) | **Covered by CI smoke-test job** against loopback fixtures (`scripts/smoke-test.mjs`, run after `quality`); live-deployment traffic still not reachable from this sandbox |
 
+### Verified through the Vercel API (2026-12-05)
+
+The Vercel connection made the deployment record readable from this
+environment, which closes part of the gap above. These are provider responses,
+not inferences:
+
+| Fact | Value |
+|---|---|
+| Project | `chandra` (`prj_GQaNzmoe5pdm9o9FOwP9Ye8nEKrg`), team `hemansh2633bs-projects`, framework `vite`, install `npm ci`, build `npm run build`, output `dist`, Node `26.x` |
+| Production alias | `chandra-jet.vercel.app` (plus `chandra-*.vercel.app`) |
+| Current production deployment | `dpl_EpudQh4VLekKmJU9EFobLomWZf4C` — state **READY**, substate **PROMOTED**, `lambdaRuntimeStats: {"provided":1}` (the Go function is deployed as an AWS-Lambda-compatible function, not a static-only site) |
+| Commit behind production | `5c521ee` ("debugging") on `main` — see the deployment-state entry in `known-issues.md`: this commit has no parents, so `main` is a single-commit history |
+| Preview deployments | One per push to `arena/**`; the latest at `dfa70244` is READY |
+
+Still **not** verified here, and not claimed: the console's behaviour as served
+by Vercel's CDN, outbound NASA/JPL traffic from the function, Vercel Blob
+persistence (no Blob store is connected), and Deployment Protection
+(`ssoProtection` is `all_except_custom_domains`).
+
+**Schema note:** the project lists `nodeVersion: "26.x"` while
+`package.json` declares `engines` Node >= 22. The build passes on 26.x; that
+combination is not covered by CI, which pins Node 22.
+
 ### Post-release live checks
 
 The minimum live check after the repair-branch production deployment
