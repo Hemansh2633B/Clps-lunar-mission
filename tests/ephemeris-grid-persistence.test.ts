@@ -84,6 +84,18 @@ describe('ephemeris grid persistence', () => {
     expect(_gridStats().size).toBe(0);
   });
 
+  it('rejects another provider identity while accepting pre-identity analytical snapshots', () => {
+    warmGrid(); persistSnapshot();
+    const saved = JSON.parse(localStorage.getItem(KEY)!);
+    expect(saved.providerIdentity).toMatch(/astronomy-engine/);
+    saved.providerIdentity = 'different-kernel-checksum';
+    localStorage.setItem(KEY, JSON.stringify(saved));
+    expect(restoreGrid().status).toBe('rejected');
+    delete saved.providerIdentity;
+    localStorage.setItem(KEY, JSON.stringify(saved));
+    expect(restoreGrid().status).toBe('restored');
+  });
+
   it('rejects a changed step, so nodes can never be interpolated at the wrong spacing', () => {
     warmGrid();
     persistSnapshot();

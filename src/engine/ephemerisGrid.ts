@@ -25,7 +25,8 @@ import type { LandingSite } from '../types/mission';
 import type { EphemerisSample } from '../types/mission';
 import type { V3 } from './vectors';
 import { dot, length, mul, norm, sub } from './vectors';
-import { geocentricState, siteEphemeris, type GeocentricState } from './ephemeris';
+import { siteEphemeris, type GeocentricState } from './ephemeris';
+import { ANALYTICAL_PROVIDER } from './ephemerisProvider';
 
 /** Spacing of the precomputed grid. */
 export const GRID_STEP_MS = 30 * 60_000;
@@ -53,7 +54,7 @@ function node(timeMs: number): GeocentricState {
     cache.set(key, hit);
     return hit;
   }
-  const built = geocentricState(key);
+  const built = ANALYTICAL_PROVIDER.geocentric(key);
   cache.set(key, built);
   while (cache.size > GRID_NODE_LIMIT) {
     const oldest = cache.keys().next().value;
