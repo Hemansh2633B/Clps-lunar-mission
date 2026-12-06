@@ -136,6 +136,7 @@ jobs:
         id: nasa
         continue-on-error: true
         run: |
+          set +e
           set -o pipefail
           CHANDRA_LIVE_TESTS=1 go test ./backend/lola -run '^TestLiveLOLA$' -count=1 -v -timeout=180s 2>&1 | tee /tmp/live-nasa.log
           result=${PIPESTATUS[0]}
@@ -153,6 +154,7 @@ jobs:
             sleep 2
           done
           curl -sf http://localhost:8003/api/health >/dev/null || (cat /tmp/live-api.log; exit 1)
+          set +e
           set -o pipefail
           npx tsx scripts/live-science-verification.ts 2>&1 | tee /tmp/live-jpl.log
           result=${PIPESTATUS[0]}
