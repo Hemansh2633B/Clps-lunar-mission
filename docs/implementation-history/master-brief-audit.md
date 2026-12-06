@@ -17,13 +17,18 @@ Read with [../verification.md](../verification.md) (executed gates) and
 | Frontend | React 19 + Vite + Three.js, 83 TS/TSX modules |
 | CI at audit start | **red** — a workflow YAML parse error meant no job had ever run |
 | CI now | **green**, all five jobs, PR #17 |
-| Unit tests | 417 passing / 42 files (407 at audit start) |
+| Unit tests | 420 passing / 42 files (407 at audit start) |
 
 ## Acceptance criteria: measured state
 
 Legend: **YES** = implemented *and* has executing evidence in this repo.
 **PARTIAL** = implemented but narrower than the brief asks, or without
 validation evidence. **NO** = not present.
+
+Tally at commit `ecd181e`: **25 YES** (20 outright, 2 bounded, 3 delivered in
+this branch), **5 PARTIAL** (3, 6, 7, 22, 23), **1 NO by decision** (30,
+battery/SoC simulation — an explicit scope removal). Criterion 18 moved from
+PARTIAL to YES with the schedule table.
 
 | # | Criterion | State | Evidence / gap |
 |---|---|---|---|
@@ -44,7 +49,7 @@ validation evidence. **NO** = not present.
 | 15 | Longest continuous darkness | **YES (this branch)** | added as `longestDarknessHours` in `39dbeeb` with 10 reconciliation tests |
 | 16 | Continuous visibility durations | **YES (this branch)** | `longestIlluminationHours`, `longestEarthVisibilityHours`, new `longestJointWindowHours` |
 | 17 | Joint mission-window calculation | **YES (this branch)** | `windows.combined` + `combinedPct`, single predicate, tested for reconciliation |
-| 18 | Landing-window schedule | **PARTIAL** | Joint/sun/earth **windows** are now exported and shown as counts/durations in the timeline strip. A visual **schedule band** (per-window start/end list) still renders as the Sun/Earth tracks in `TimelineScrubber`, not as an explicit joint-window table |
+| 18 | Landing-window schedule | **YES** | `MissionWindowSchedule` (commit `ecd181e`) renders `windows.combined` as a start/end/duration table with UTC labels, the sampling interval and the "boundaries are refined transitions, not sample timestamps" caveat in the caption; a Joint/Sun/Earth toggle reaches all three tracks; the export cap and the terrain gate are stated in the UI. Arithmetic is a pure view model (`src/engine/windowSchedule.ts`) covered by 3 tests, including the capped-list fallback to `MissionSummary` |
 | 19 | Multi-site comparison | **YES** | `ComparisonMatrix`, comparison CSV/JSON, `tests/comparison-*.test.ts` |
 | 20 | Three.js lunar terrain | **YES** | `src/terrain/terrainMesh.ts`, `TerrainLab` |
 | 21 | Orbital view | **YES** | `PlanetViewer` + `PolarMap` |
@@ -107,8 +112,8 @@ fields, timeline-strip display, and 10 reconciliation tests.
 
 ## Remaining work, in dependency order
 
-1. **Joint-window schedule table** (criterion 18): render `windows.combined`
-   as a start/end/duration list with UTC labels and the sampling disclosure.
+1. ~~**Joint-window schedule table** (criterion 18)~~ — **done**, commit
+   `ecd181e`: `MissionWindowSchedule` + `src/engine/windowSchedule.ts`.
 2. **DE441 kernel path** (criterion 3): config + coverage validation + A/B
    comparison against the current engine; no tier change without evidence.
 3. **Surface view** (criterion 22): observer-height panorama from the same

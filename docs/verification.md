@@ -6,6 +6,53 @@ validation, and passed from skipped — a skipped SPICE test is never reported
 as a passed validation. See `docs/scientific-method.md` for the method and its
 limits, and `docs/known-issues.md` for open engineering findings.
 
+## Mission-window schedule UI — executed evidence (2026-12-05)
+
+Commit `ecd181e` on `arena/bece346b-clps-lunar-mission`. No scientific
+equation, threshold, schema field or confidence gate changed; this section
+records what was executed for the UI added on top of the existing window engine
+(commit `39dbeeb`).
+
+**What was added.** `MissionWindowSchedule`, rendered above the sampling strip
+in `TimelineScrubber`: a Joint / Sun / Earth toggle, one row per window with
+start, end and duration in UTC, a `<caption>` disclosing the sampling interval
+and stating that boundaries are refined transition times rather than sample
+timestamps, an `aria-pressed` toggle group, `aria-expanded` on the disclosure,
+and explicit notices when the 200-window export cap or the terrain-visibility
+gate applies.
+
+**Why the arithmetic is not in the component.** The repository has no DOM test
+harness (`testing-library`/`jsdom`/`happy-dom` are absent from `package.json`)
+and adding one for this feature would be a dependency added only for testing.
+The sums, the longest-window value, the capped-list fallback and the duration
+formatting therefore live in `src/engine/windowSchedule.ts` as a pure view
+model, tested in the existing node environment.
+
+**Executed.**
+
+| Check | Command | Result |
+|---|---|---|
+| Unit tests | `npx vitest run` | **420 passed / 42 files** (417 before; 3 new model tests) |
+| Schedule tests | `npx vitest run tests/joint-windows.test.ts` | 13 passed |
+| Types | `npm run typecheck` | exit 0 |
+| Production build | `npm run build` | built in 5.7 s |
+| Workflow contract | `npm run ci:check` | passed (2 files) |
+| Go backend | `go test ./backend/...` (go1.27.4) | 9 packages ok |
+| Go formatting | `gofmt -l backend/` | empty |
+| Browser | dev server + local chromium, Shackleton rim, 30 d | table rendered `2026-12-18 00:00 → 2026-12-27 01:09 UTC`, 9.0 d, 90.5%, **zero page errors** |
+
+**A false alarm, recorded so it is not repeated.** The strip first appeared to
+report "dark 0.0 h" while the Sun track looked gapped. Checking the ephemeris
+showed the site is continuously lit across the whole 10-day window (sunset
+2027-01-01 15:43, sunrise 2027-01-03 08:54 — both outside it), and the Sun
+schedule reads `1 window · 10.0 d · 100.0%`, consistent with 240.0 h of
+`sunlitHours`. The reading was correct; nothing was changed to "fix" it.
+
+**Not verified.** The table is verified against engine output in one browser
+session on one site; it is not a cross-browser or cross-site rendering
+guarantee, and it makes no claim about terrain-aware visibility beyond the
+gate notice the engine already sets.
+
 ## CI repair — executed evidence (2026-12-05)
 
 Executed on branch `arena/bece346b-clps-lunar-mission` from `1d9fddb`
