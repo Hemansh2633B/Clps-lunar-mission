@@ -304,6 +304,9 @@ export function summarizeMission(
   const windows = {
     sun: visibilityWindows(samples, events, 'sun', startMs, endMs),
     earth: visibilityWindows(samples, events, 'earth', startMs, endMs),
+    // Joint track: the Sun and the Earth are both visible above terrain + lunar limb.
+    // Same predicate as `viable`/`combinedPct`, so the schedule reconciles with the %.
+    combined: visibilityWindows(samples, events, 'combined', startMs, endMs),
     relay: relayWindowsFromSamples(samples, endMs),
   };
   const sunlitHours = visibleHoursFromEvents(samples, events, 'sun', startMs, endMs);
@@ -401,6 +404,9 @@ export function summarizeMission(
     sunlitHours,
     darkHours: Math.max(0, durationHours - sunlitHours),
     longestIlluminationHours: longestVisibleHours(samples, events, 'sun', startMs, endMs),
+    longestDarknessHours: longestHiddenHours(samples, events, 'sun', startMs, endMs),
+    longestEarthVisibilityHours: longestVisibleHours(samples, events, 'earth', startMs, endMs),
+    longestJointWindowHours: longestVisibleHours(samples, events, 'combined', startMs, endMs),
     nextSunriseMs: nextSun.nextSunriseMs,
     nextSunsetMs: nextSun.nextSunsetMs,
     windows,
@@ -426,6 +432,26 @@ function relayWindowsFromSamples(samples: EvaluatedSample[], endMs: number, cap 
 }
 
 /** Longest contiguous visible interval (hours) for a body/combined state. */
+/** Longest contiguous interval where `body` is NOT visible (e.g. darkness), hours. */
+function longestHiddenHours(
+  samples: EvaluatedSample[], events: TransitionEvent[], body: 'sun' | 'earth' | 'combined', startMs: number, endMs: number,
+): number {
+  if (samples.length === 0) return 0;
+  const stateAt = (s: EvaluatedSample) => body === 'sun' ? s.sunVisibility.visible : body === 'earth' ? s.earthVisibility.visible : s.viable;
+  let visible = stateAt(samples[0]);
+  let cursor = startMs;
+  let longest = 0;
+  const relevant = events.filter((e) => e.body === body).sort((a, b) => a.timeMs - b.timeMs);
+  for (const e of relevant) {
+    const t = clamp(e.timeMs, startMs, endMs);
+    if (!visible) longest = Math.max(longest, (t - cursor) / HOUR_MS);
+    visible = e.visible;
+    cursor = t;
+  }
+  if (!visible) longest = Math.max(longest, (endMs - cursor) / HOUR_MS);
+  return longest;
+}
+
 function longestVisibleHours(
   samples: EvaluatedSample[], events: TransitionEvent[], body: 'sun' | 'earth' | 'combined', startMs: number, endMs: number,
 ): number {

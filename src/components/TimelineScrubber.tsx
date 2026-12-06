@@ -4,6 +4,7 @@ import type { AnalysisAssessment, EvaluatedSample, MissionSummary, SimulationRes
 import { timelineDescription } from '../utils/a11y';
 import { DAY_MS, clamp, formatDate, formatUTC } from '../engine/constants';
 import { UtcDateTimeInput } from './UtcDateTimeInput';
+import { MissionWindowSchedule } from './MissionWindowSchedule';
 
 interface Props {
   sim: SimulationResult | null;
@@ -186,11 +187,17 @@ export function TimelineScrubber(props: Props) {
           <div className="metric sm"><span className="label">Min batt</span><span className="value" style={{ fontSize: 13, color: missionSummary && missionSummary.minBatterySocPct <= 0 ? 'var(--blocked)' : 'var(--nominal)' }}>{missionSummary ? missionSummary.minBatterySocPct.toFixed(0) : '—'}<span className="unit">%</span></span></div>
           <div className="metric sm"><span className="label">Verdict</span><span className="value" style={{ fontSize: 12, color: missionSummary?.verdict === 'NOMINAL' ? 'var(--nominal)' : missionSummary?.verdict === 'CONDITIONAL' ? 'var(--solar)' : 'var(--blocked)' }}>{missionSummary?.verdict ?? '—'}</span></div>
           {missionSummary && <div className="mono" style={{ fontSize: 9, color: 'var(--muted)', lineHeight: 1.5 }}>
-            <div>Sunlit {missionSummary.sunlitHours?.toFixed(1) ?? '—'} h · longest continuous {missionSummary.longestIlluminationHours?.toFixed(1) ?? '—'} h · dark {missionSummary.darkHours?.toFixed(1) ?? '—'} h</div>
+            <div>Sunlit {missionSummary.sunlitHours?.toFixed(1) ?? '—'} h · longest continuous {missionSummary.longestIlluminationHours?.toFixed(1) ?? '—'} h · dark {missionSummary.darkHours?.toFixed(1) ?? '—'} h · longest dark {missionSummary.longestDarknessHours?.toFixed(1) ?? '—'} h</div>
+            <div>Longest joint (Sun ∧ Earth) {missionSummary.longestJointWindowHours?.toFixed(1) ?? '—'} h · longest Earth visibility {missionSummary.longestEarthVisibilityHours?.toFixed(1) ?? '—'} h · {missionSummary.windows?.combined?.length ?? 0} joint window{(missionSummary.windows?.combined?.length ?? 0) === 1 ? '' : 's'}</div>
             <div>Next sunrise {missionSummary.nextSunriseMs == null ? 'none in 35 d' : formatUTC(missionSummary.nextSunriseMs)} · sunset {missionSummary.nextSunsetMs == null ? 'none in 35 d' : formatUTC(missionSummary.nextSunsetMs)}{missionSummary.relay ? ` · relay geometry ${missionSummary.relay.linkPct.toFixed(0)}%` : ''}</div>
           </div>}
         </div>
       </div>
+      <MissionWindowSchedule
+        summary={missionSummary}
+        sampling={sampling ?? null}
+        visibilityBlocked={missionAnalysis ? !missionAnalysis.quantitativeEligible : false}
+      />
       {sampling && (
         <div className="mono" style={{ padding: '3px 12px 6px', fontSize: 9.5, color: 'var(--muted)', borderTop: '1px dashed var(--border)', display: 'flex', gap: 10, flexWrap: 'wrap' }}
           title="Visibility percentages and gaps integrate refined transition timestamps (adaptive bisection), not the coarse sample grid.">

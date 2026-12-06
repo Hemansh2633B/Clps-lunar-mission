@@ -84,16 +84,41 @@ function aberrate(direction: V3, beta: V3): V3 {
  * elevation, and it carries the inertial vectors the relay model needs so that
  * geometry is never recomputed from a different source.
  */
-export function computeEphemeris(site: LandingSite, timeMs: number): EphemerisSample {
+/**
+ * The site-independent part of an ephemeris evaluation: everything that depends
+ * only on the epoch. Isolating it lets `ephemerisGrid.ts` precompute it every 30
+ * minutes and interpolate it, while every site- and terrain-dependent quantity is
+ * still derived exactly from the result (see `siteEphemeris`).
+ *
+ * All vectors are EQJ. `sunDirection` is a unit vector, light-time corrected and
+ * aberrated; `earthFromMoonEqjKm` is the geometric Moon→Earth vector in km.
+ */
+export interface GeocentricState {
+  timeMs: number;
+  bodyFrame: BodyFrame;
+  sunDirection: V3;
+  sunDistanceKm: number;
+  earthFromMoonEqjKm: V3;
+  libration: EphemerisSample['libration'];
+  subsolarLatitudeDeg: number;
+  subsolarLongitudeDeg: number;
+}
+
+function assertEpoch(timeMs: number): void {
+  if (!Number.isFinite(timeMs) || !Number.isFinite(new Date(timeMs).getTime())) throw new RangeError('Ephemeris epoch must be a valid UTC millisecond timestamp.');
+}
+
+/** Validate a site before any geometry is computed. */
+export function assertSite(site: Pick<LandingSite, 'latitude' | 'longitude' | 'elevationM'>): void {
   if (!Number.isFinite(site.latitude) || site.latitude < -90 || site.latitude > 90) throw new RangeError('Site latitude must be finite and within −90°…90°.');
   if (!Number.isFinite(site.longitude) || site.longitude < -180 || site.longitude > 360) throw new RangeError('Site longitude must be finite and within −180°…360° east-positive.');
   if (!Number.isFinite(site.elevationM) || site.elevationM < -20_000 || site.elevationM > 100_000) throw new RangeError('Site elevation must be a finite lunar datum height in metres.');
-  if (!Number.isFinite(timeMs) || !Number.isFinite(new Date(timeMs).getTime())) throw new RangeError('Ephemeris epoch must be a valid UTC millisecond timestamp.');
+}
+
+export function geocentricState(timeMs: number): GeocentricState {
+  assertEpoch(timeMs);
   const time = new A.AstroTime(new Date(timeMs));
   const frame = moonBodyFrame(time);
-  const local = localFrame(site, frame);
-  const observerRadiusKm = MOON_RADIUS_KM + site.elevationM / 1000;
-  const observer = mul(local.up, observerRadiusKm / AU_KM);
 
   const sunGeometric = mul(A.HelioVector(A.Body.Moon, time), -1);
   const sunLightCorrected = A.CorrectLightTravel((t) => {
@@ -104,28 +129,66 @@ export function computeEphemeris(site: LandingSite, timeMs: number): EphemerisSa
   const moonState = A.HelioState(A.Body.Moon, time.AddDays(-lightDays));
   const beta = { x: moonState.vx / A.C_AUDAY, y: moonState.vy / A.C_AUDAY, z: moonState.vz / A.C_AUDAY };
   const sunDirection = aberrate(sunLightCorrected, beta);
-  const sunTopo = sub(mul(sunDirection, sunLightCorrected.Length()), observer);
-  const sun = toSky(sunTopo, local);
+  const sunDistanceKm = sunLightCorrected.Length() * AU_KM;
 
   const moonGeo = A.GeoVector(A.Body.Moon, time, false);
   const earthFromMoon = mul({ x: -moonGeo.x, y: -moonGeo.y, z: -moonGeo.z }, AU_KM);
-  const earthTopo = sub(mul(earthFromMoon, 1 / AU_KM), observer);
-  const earth = toSky(earthTopo, local);
 
   // Sub-solar and sub-Earth points are SELENOCENTRIC: the body-fixed points where
   // the Sun / Earth is at zenith. They are properties of the Moon-Sun / Moon-Earth
-  // geometry and must NOT depend on the observer's site. (The topocentric `earthTopo`
-  // is still used above for the Earth's apparent az/el in the site's sky, where the
-  // ~0.26 deg lunar-radius parallax is physically correct.) Using earthTopo here
-  // previously shifted the reported sub-Earth point by the observer parallax.
+  // geometry and must NOT depend on the observer's site. (The topocentric Earth
+  // vector is used for the Earth's apparent az/el in the site's sky, where the
+  // ~0.26 deg lunar-radius parallax is physically correct.) Using the topocentric
+  // vector here previously shifted the reported sub-Earth point by that parallax.
   const subsolar = bodyLatLon(toBody(sunDirection, frame));
-  const subEarth = bodyLatLon(toBody(earthFromMoon, frame));
+  const subEarth = bodyLatLon(toBody(norm(earthFromMoon), frame));
   const lib = A.Libration(time);
+
+  return {
+    timeMs,
+    bodyFrame: frame,
+    sunDirection,
+    sunDistanceKm,
+    earthFromMoonEqjKm: earthFromMoon,
+    libration: {
+      subEarthLatitudeDeg: subEarth.lat,
+      subEarthLongitudeDeg: wrap180(subEarth.lon),
+      opticalLatitudeDeg: lib.elat,
+      opticalLongitudeDeg: lib.elon,
+    },
+    subsolarLatitudeDeg: subsolar.lat,
+    subsolarLongitudeDeg: subsolar.lon,
+  };
+}
+
+/**
+ * The site-dependent sky geometry, derived exactly from a `GeocentricState`.
+ * Interpolating the geocentric state therefore never weakens the site's own
+ * geometry: the local frame, parallax, limb and occultation are all computed here,
+ * from the interpolated direction, at the requested epoch.
+ */
+export function siteEphemeris(
+  site: Pick<LandingSite, 'latitude' | 'longitude' | 'elevationM'>,
+  geo: GeocentricState,
+): EphemerisSample {
+  assertSite(site);
+  const timeMs = geo.timeMs;
+  const frame = geo.bodyFrame;
+  const local = localFrame(site, frame);
+  const observerRadiusKm = MOON_RADIUS_KM + site.elevationM / 1000;
+  const observer = mul(local.up, observerRadiusKm / AU_KM);
+
+  const sunTopo = sub(mul(geo.sunDirection, geo.sunDistanceKm / AU_KM), observer);
+  const sun = toSky(sunTopo, local);
+  const earthFromMoon = geo.earthFromMoonEqjKm;
+  const earthTopo = sub(mul(earthFromMoon, 1 / AU_KM), observer);
+  const earth = toSky(earthTopo, local);
 
   const limb = lunarLimb(observerRadiusKm);
   const sunRadius = sunAngularRadiusDeg(sun.distanceKm);
   const earthRadius = earthAngularRadiusDeg(earth.distanceKm);
-  const moonPositionEqjKm = mul({ x: moonGeo.x, y: moonGeo.y, z: moonGeo.z }, AU_KM);
+  // Earth → Moon: the negation of the Moon → Earth vector we just used.
+  const moonPositionEqjKm = mul(earthFromMoon, -1);
   const geometry: SiteGeometry = {
     sitePositionEqjKm: add(moonPositionEqjKm, mul(local.up, observerRadiusKm)),
     moonPositionEqjKm,
@@ -144,14 +207,14 @@ export function computeEphemeris(site: LandingSite, timeMs: number): EphemerisSa
     timeMs,
     sun,
     earth,
-    libration: {
-      subEarthLatitudeDeg: subEarth.lat,
-      subEarthLongitudeDeg: wrap180(subEarth.lon),
-      opticalLatitudeDeg: lib.elat,
-      opticalLongitudeDeg: lib.elon,
-    },
-    subsolarLatitudeDeg: subsolar.lat,
-    subsolarLongitudeDeg: subsolar.lon,
+    libration: geo.libration,
+    subsolarLatitudeDeg: geo.subsolarLatitudeDeg,
+    subsolarLongitudeDeg: geo.subsolarLongitudeDeg,
     geometry,
   };
+}
+
+/** Exact topocentric ephemeris: the geocentric state plus the site's own geometry. */
+export function computeEphemeris(site: LandingSite, timeMs: number): EphemerisSample {
+  return siteEphemeris(site, geocentricState(timeMs));
 }

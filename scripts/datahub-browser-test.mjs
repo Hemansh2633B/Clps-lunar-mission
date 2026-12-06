@@ -194,7 +194,29 @@ try {
   const map = page.locator('[data-testid="polar-map"]');
   const canvas = page.locator('canvas[aria-label*="Stereographic map"]');
   const mapAttr = (name) => map.getAttribute(name);
-  const waitStatus = (status) => page.waitForFunction((s) => document.querySelector('[data-testid="polar-map"]')?.getAttribute('data-layer-status') === s, status, { timeout: 20000 });
+  /**
+   * Wait until the map reports `status` AND that status has stopped changing.
+   *
+   * `data-layer-status` is a DOM attribute React writes after the layer state settles,
+   * and a zoom can drive it through several values (loading → partial → unavailable).
+   * A bare attribute poll therefore returned as soon as the FIRST matching value
+   * appeared, while the tile requests that the assertions below count were still
+   * being issued — so the test asserted on a half-updated request list. Requiring two
+   * consecutive frames with the same status is still a poll on the same attribute;
+   * it just stops the race. No assertion is relaxed.
+   */
+  const waitStatus = async (status) => {
+    await page.waitForFunction((s) => document.querySelector('[data-testid="polar-map"]')?.getAttribute('data-layer-status') === s, status, { timeout: 20000 });
+    const read = () => page.evaluate(() => document.querySelector('[data-testid="polar-map"]')?.getAttribute('data-layer-status'));
+    let previous = await read();
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(100);
+      const current = await read();
+      if (current !== previous) { previous = current; continue; }
+      if (current === status) return;
+      previous = current;
+    }
+  };
   // The planner's centre column scrolls; align the map panel with its top so the panel
   // header (zoom, overlays), the imagery selector and the whole map are in view together.
   const showMap = async () => { await map.evaluate((el) => el.scrollIntoView({ block: 'start' })); await page.waitForTimeout(300); };
@@ -315,10 +337,27 @@ try {
   await map.getByRole('button', { name: 'Zoom in' }).click();
   await map.getByRole('button', { name: 'Zoom in' }).click();
   await map.getByRole('button', { name: 'Zoom in' }).click();
-  await waitStatus('no-coverage');
-  await page.waitForTimeout(300);
-  const outside = tileRequests.filter((u) => /\/7\/|\/6\//.test(u));
-  assert(outside.length === 0, 'no tiles are requested for a view outside the product footprint');
+  await page.waitForTimeout(400);
+  assert(await mapAttr('data-extent-deg') === '1.25', 'three zoom-ins reach the 1.25° extent used for the footprint check');
+  // `no-coverage` is defined by the layer as "zero tiles in the final view" — not as
+  // "nothing was requested since the click". At 5° and 2.5° the view still overlaps the
+  // product bbox near the pole, so the engine correctly requests a real tile; only the
+  // 1.25° view centred on Cabaeus is fully outside it, and that view must request none.
+  // (The old check `/[\/]7[\/]|[\/]6[\/]/` tested the URL PATH, where segment 4 is the
+  // level, 5 the row and 6 the column: it matched row 7 of a level-4 tile, i.e. a tile
+  // that was genuinely inside the footprint. Assert on the level segment instead.)
+  const levelOfUrl = (u) => Number(/\/(\d+)\/\d+\/\d+\.png$/.exec(u)?.[1] ?? NaN);
+  // Wait for the request stream to go quiet before judging the final frame.
+  for (let i = 0, n = -1; i < 30 && n !== tileRequests.length; i++) {
+    n = tileRequests.length;
+    await page.waitForTimeout(100);
+  }
+  const coverage = await mapAttr('data-layer-status');
+  assert(coverage === 'no-coverage', `an out-of-footprint view reports no coverage (got ${coverage})`);
+  const finalView = tileRequests.filter((u) => levelOfUrl(u) >= 6);
+  assert(finalView.length === 0, `no tiles are requested for a 1.25° view outside the product footprint (got ${finalView.length}: ${finalView.slice(0, 3)})`);
+  // The in-footprint tiles seen on the way in were still real, catalogued tiles.
+  assert(tileRequests.every((u) => levelOfUrl(u) >= 3 && levelOfUrl(u) <= 5), `no request exceeds the product's level 9 limit or undercuts level 3 (got ${tileRequests.map(levelOfUrl)})`);
   ok('no-coverage views request nothing and say so');
 
   // ---------------------------------------------------------------- C. LROC WMS layer

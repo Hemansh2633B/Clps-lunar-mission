@@ -181,10 +181,17 @@ try {
   await shot(page, '06-terrain-lab');
 
   const canvas = page.locator('.terrain-viewport canvas');
+  // The canvas sits below the workspace; with the timeline strip open the page can be
+  // taller than the viewport, and a raw page-coordinate click then misses the canvas
+  // (or hits whatever is actually at that point). Scroll it into view and click by
+  // position *relative to the canvas*, which Playwright hit-tests: if something covers
+  // the point it fails loudly here instead of surfacing later as "inspection never
+  // pinned".
+  await canvas.scrollIntoViewIfNeeded();
   const box = await canvas.boundingBox();
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await canvas.hover({ position: { x: box.width * 0.5, y: box.height * 0.5 } });
   await page.waitForTimeout(300);
-  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await canvas.click({ position: { x: box.width * 0.5, y: box.height * 0.5 } });
   // The inspector only appears after the click has been raycast against the
   // rebuilt mesh, which on a software-rendered runner can take a full frame or
   // more. A fixed 200 ms sleep raced that render; waiting for the state the
@@ -199,7 +206,7 @@ try {
   assert(await inspectionPanel.innerText().then((t) => t.includes('PINNED')), 'surface inspection pins');
 
   // OrbitControls drag + reset.
-  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55);
+  await canvas.hover({ position: { x: box.width * 0.6, y: box.height * 0.55 } });
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.72, box.y + box.height * 0.57, { steps: 6 });
   await page.mouse.up();

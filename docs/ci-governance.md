@@ -389,6 +389,19 @@ or any workflow.
 | `node scripts/datahub-browser-test.mjs` (with the local Go toolchain) | **PASS — 19/19 checks**, from a production `dist/` build: Polar Map first-principles geometry, Moon Trek/LROC layers, Data Hub, recorded JPL Horizons verification, and a full range-only LOLA acquisition with content-addressed dataset id |
 | Full GitHub Actions run | **`47551845020` — SUCCESS**, all five jobs: `quality` ✓ · `vercel-build` ✓ · `smoke-test` ✓ · `browser` ✓ (layout → browser E2E → story → exports → datahub, **every step**) · `spice-validation` skipped by design on a non-`main` branch |
 
+## 12a. Latest run record (2026-12-06)
+
+Six consecutive runs on `arena/bece346b-clps-lunar-mission` were fully green,
+5/5 jobs each: **`47611766710`**, **`47612466707`**, **`47613427665`**,
+**`47614014968`**, **`47614581481`**, and **`47625465228`** on head `b59b610`
+(the grid + documentation commit), where all five jobs — including
+`spice-validation`, `browser` and `smoke-test` — reported success. PR #18 is
+`MERGEABLE`. The local
+verification for the same tree (446 unit tests / 45 files, Go, geometry, parity,
+planner browser suite, export personas A–E, Data Hub 19 checks) is recorded in
+[verification.md](verification.md); `npm run ci:check` and `npm run vercel:check`
+are both clean.
+
 ## 13. Failure chain discovered after the parse repair (2026-12-05)
 
 Fixing the YAML parse error did not make CI green. It made CI *run*, which then

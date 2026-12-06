@@ -1,9 +1,12 @@
 import type { LandingSite, MissionConfig, SimulationResult } from '../types/mission';
 import { simulationKey, type SimulationProgress } from './simulation';
-import type { SimulationRequest, WorkerOutbound } from './simulation.worker';
+import type { SimulationRequest, WorkerInbound, WorkerOutbound } from './simulation.worker';
+import type { GeocentricState } from './ephemeris';
+import { persistGrid, restoreGrid, type PersistOutcome } from './gridPersistence';
 
 let worker: Worker | null = null;
 let nextId = 1;
+let seeded = false;
 
 interface PendingEntry {
   key: string;
@@ -18,6 +21,8 @@ const inflight = new Map<string, Promise<SimulationResult>>();
 const wanted = new Map<string, number>(); // active consumers per key (reference counting)
 const abandoned = new Set<string>(); // keys whose last consumer left, pending debounced cancel
 const CACHE_LIMIT = 36;
+/** Latest grid-persistence outcome (surfaced at most once by the UI). */
+let lastGridPersistence: PersistOutcome | null = null;
 const CANCEL_DEBOUNCE_MS = 40;
 let reconcileScheduled = false;
 
@@ -47,6 +52,12 @@ function getWorker(): Worker {
         pending.get(data.progress)?.onProgress?.({ phase: data.phase, fraction: data.fraction });
         return;
       }
+      if ('gridSnapshot' in data) {
+        // The worker cannot touch localStorage, so the main thread owns the store. The
+        // analysis result has already been delivered; persistence is strictly after it.
+        lastGridPersistence = persistGrid(data.gridSnapshot);
+        return;
+      }
       const { id, ok, result, error } = data;
       const entry = pending.get(id);
       if (!entry) return;
@@ -60,7 +71,9 @@ function getWorker(): Worker {
       inflight.clear();
       worker?.terminate();
       worker = null; // a later request spawns a fresh worker instead of reusing a broken one
+      seeded = false;
     };
+    seedWorker(worker);
   }
   return worker;
 }
@@ -97,6 +110,21 @@ function scheduleReconcile() {
       for (const entry of pending.values()) getWorker().postMessage(entry.request);
     }
   }, CANCEL_DEBOUNCE_MS);
+}
+
+/**
+ * Seed a fresh worker from the persisted grid. Called once per worker lifetime, before
+ * the first analysis, so a reload reuses the previous session's nodes.
+ */
+function seedWorker(w: Worker) {
+  if (seeded) return;
+  seeded = true;
+  const restored = restoreGrid();
+  if (restored.status === 'restored') {
+    w.postMessage({ seedGrid: restored.nodes } satisfies WorkerInbound);
+  } else if (restored.status === 'rejected') {
+    lastGridPersistence = { status: 'skipped', nodes: 0, reason: restored.reason };
+  }
 }
 
 export function requestSimulation(
@@ -158,11 +186,14 @@ export function cachedSimulation(site: LandingSite, startMs: number, endMs: numb
   return v;
 }
 
+/** The most recent ephemeris-grid persistence outcome, or null if none has arrived. */
+export function lastGridPersistenceReport() { return lastGridPersistence; }
+
 /** Test/introspection helpers (not used by the UI). */
 export function _cacheStats() { return { size: cache.size, pending: pending.size, inflight: inflight.size, wanted: wanted.size }; }
 export function _resetSimulationClient() {
   worker?.terminate();
   worker = null;
   pending.clear(); cache.clear(); inflight.clear(); wanted.clear(); abandoned.clear();
-  nextId = 1; reconcileScheduled = false;
+  nextId = 1; reconcileScheduled = false; seeded = false; lastGridPersistence = null;
 }

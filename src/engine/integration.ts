@@ -15,7 +15,7 @@
  */
 import type { LandingSite, MissionConfig, TransitionEvent } from '../types/mission';
 import { HOUR_MS, clamp } from './constants';
-import { computeEphemeris } from './ephemeris';
+import { ephemerisAt } from './ephemerisGrid';
 import { visibilityFor } from './horizonPhysics';
 import { computePower, BATTERY_CHARGE_EFF, BATTERY_DISCHARGE_EFF, type BatteryResult } from './powerComms';
 
@@ -145,7 +145,9 @@ export function integrateMissionEnergy(
   const powerAt = (tMs: number, lit: boolean): Vec3 => {
     evals++;
     if (!lit) return [0, 0, 0];
-    const eph = computeEphemeris(site, tMs);
+    // The dominant cost of the analysis: hundreds of evaluations per window. Uses the
+    // validated 30-minute geocentric grid; the site's own geometry stays exact.
+    const eph = ephemerisAt(site, tMs);
     const vis = visibilityFor('sun', eph.sun.elevationDeg, eph.sun.azimuthDeg, site.terrain);
     const p = computePower(eph.sun.elevationDeg, eph.sun.azimuthDeg, eph.sun.distanceKm, vis, config);
     return [p.horizontalW, p.verticalTrackingW, p.verticalFixedW];
@@ -157,7 +159,7 @@ export function integrateMissionEnergy(
     .map((e) => e.timeMs)
     .sort((a, b) => a - b);
   const boundaries = [startMs, ...sunTimes, endMs];
-  const startEph = computeEphemeris(site, startMs);
+  const startEph = ephemerisAt(site, startMs);
   let lit = visibilityFor('sun', startEph.sun.elevationDeg, startEph.sun.azimuthDeg, site.terrain).visible;
   history[0].sunLit = lit;
   const sunEventByTime = new Map(events.filter((e) => e.body === 'sun').map((e) => [e.timeMs, e.visible]));

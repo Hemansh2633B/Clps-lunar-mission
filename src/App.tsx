@@ -3,6 +3,7 @@ import { GraduationCap, BookOpen, ListChecks, AlertTriangle } from 'lucide-react
 import type { AppMode, GuidedScenario, LandingSite, MissionConfig, Scenario, SimulationResult } from './types/mission';
 import { LANDING_SITES, makeCustomSite } from './data/landingSites';
 import { DEFAULT_CONFIG, analysisWindow, evaluateAt } from './engine/simulation';
+import { lastGridPersistenceReport } from './engine/simulationClient';
 import { assessTerrainEligibility } from './engine/analysisStatus';
 import { DAY_MS, HOUR_MS, clamp, formatCoord } from './engine/constants';
 import { useSimulation } from './hooks/useSimulation';
@@ -10,6 +11,7 @@ import { cachedSimulation, requestSimulation, releaseSimulation } from './engine
 import { HeaderBar } from './components/HeaderBar';
 import { SiteCatalog } from './components/SiteCatalog';
 import { HorizonPanorama, type PanoramaOptions } from './components/HorizonPanorama';
+import { SurfacePanorama } from './components/SurfacePanorama';
 import { PolarMap, type MapLayers } from './components/PolarMap';
 import type { DataHubTab } from './components/DataHub';
 import { SiteBrief } from './components/SiteBrief';
@@ -86,6 +88,8 @@ export default function App() {
   const [hubTab, setHubTab] = useState<DataHubTab>('sources');
   const [scenarios, setScenarios] = useState<Scenario[]>(bootWs?.scenarios ?? []);
   const [panorama, setPanorama] = useState<PanoramaOptions>({ showTracks: true, showTerrain: true, sector: 'full' });
+  // 'chart' is the 360° horizon chart; 'surface' is the observer-height panorama.
+  const [horizonView, setHorizonView] = useState<'chart' | 'surface'>('chart');
   const [mapLayers, setMapLayers] = useState<MapLayers>({ grid: true, lighting: true, earthVector: true });
   const [customOpen, setCustomOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -457,6 +461,20 @@ export default function App() {
     if (needsTimeline) setTimelineOpen(true);
   }, [needsTimeline]);
 
+  // Ephemeris-grid persistence is owned by the simulation worker, which is where the
+  // analysis (and therefore the grid) actually lives. The main thread only surfaces a
+  // store failure once, because a silent "your analyses will be slower next reload"
+  // is the kind of thing a user should be able to see.
+  const gridNoticeRef = useRef(false);
+  useEffect(() => {
+    if (!missionSim.data || gridNoticeRef.current) return;
+    const report = lastGridPersistenceReport();
+    if (report?.status === 'skipped' && report.reason) {
+      gridNoticeRef.current = true;
+      notify(`Ephemeris grid not persisted: ${report.reason}. Analyses still run from memory.`);
+    }
+  }, [missionSim.data, notify]);
+
   // Chapter 7 needs RESOLVED results for every pinned scenario, even before the
   // matrix mounts them. Requests are refcounted alongside the matrix's own hooks.
   const watchComparisons = story.active && !story.debrief && !story.recoveryNeeded && story.chapter.id === 7;
@@ -555,7 +573,7 @@ export default function App() {
             </Suspense>
           ) : spaceView ? (
             <Suspense fallback={<div className="panel" style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--muted)' }}>Loading 3D space views…</div>}>
-              <SpaceView sites={sites} selectedId={site.id} onSelect={setSelectedId} timeMs={timeMs} onTime={setTimeMs} mode={mode} />
+              <SpaceView sites={sites} selectedId={site.id} onSelect={setSelectedId} timeMs={timeMs} onTime={setTimeMs} mode={mode} current={current} visibilityBlocked={instantBlocked} />
             </Suspense>
           ) : terrainView ? (
             <Suspense fallback={<div className="panel" style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--muted)' }}>Loading Terrain Lab…</div>}>
@@ -592,7 +610,13 @@ export default function App() {
                   </div>
                 </section>
               )}
-              <HorizonPanorama site={site} current={current} sim={activeSim.data} mode={mode} options={panorama} onOptions={setPanorama} visibilityBlocked={instantBlocked} />
+              <div className="view-switch" role="group" aria-label="Horizon view mode">
+                <button className={`btn sm ${horizonView === 'chart' ? 'active' : 'ghost'}`} aria-pressed={horizonView === 'chart'} onClick={() => setHorizonView('chart')}>Horizon chart</button>
+                <button className={`btn sm ${horizonView === 'surface' ? 'active' : 'ghost'}`} aria-pressed={horizonView === 'surface'} onClick={() => setHorizonView('surface')}>Surface panorama</button>
+              </div>
+              {horizonView === 'chart'
+                ? <HorizonPanorama site={site} current={current} sim={activeSim.data} mode={mode} options={panorama} onOptions={setPanorama} visibilityBlocked={instantBlocked} />
+                : <SurfacePanorama site={site} current={current} mode={mode} visibilityBlocked={instantBlocked} />}
               <div className="lower-grid">
                 <PolarMap sites={sites} selected={site} current={current} onSelect={setSelectedId} onPlaceCustom={placeCustom} layers={mapLayers} onLayers={setMapLayers} visibilityBlocked={instantBlocked} />
                 <SiteBrief site={site} current={current} onHorizonTable={() => setHorizonOpen(true)} onPin={pinCurrent} visibilityBlocked={instantBlocked} analysis={missionSim.data?.analysis ?? null} />

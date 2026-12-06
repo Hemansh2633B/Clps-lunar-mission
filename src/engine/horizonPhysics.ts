@@ -1,6 +1,6 @@
 import type { BodyKind, EvaluatedSample, LandingSite, MissionConfig, TerrainFeature, TerrainProfile, TransitionDiagnostics, TransitionEvent, UnresolvedInterval, VisibilityState } from '../types/mission';
 import { HOUR_MS, clamp, wrap180, wrap360 } from './constants';
-import { computeEphemeris } from './ephemeris';
+import { ephemerisAt } from './ephemerisGrid';
 
 const DEG = Math.PI / 180;
 
@@ -128,7 +128,10 @@ export function refineCrossing(
   targetVisible: boolean,
 ): number {
   const stateAt = (t: number) => {
-    const s = computeEphemeris(site, t);
+    // Transition refinement bisects to sub-second over hundreds of nodes, so this is
+    // the hottest path in the engine. It uses the validated 30-minute geocentric grid;
+    // the decision (terrain + limb obstruction) is still made exactly per epoch.
+    const s = ephemerisAt(site, t);
     const limb = s.geometry.limb.limbElevationDeg;
     const sun = visibilityFor('sun', s.sun.elevationDeg, s.sun.azimuthDeg, site.terrain, 0, limb);
     const earth = visibilityFor('earth', s.earth.elevationDeg, s.earth.azimuthDeg, site.terrain, config.commsMarginDeg, limb);
@@ -156,7 +159,7 @@ function clearanceOf(sample: EvaluatedSample, body: BodyKind | 'combined', comms
 }
 
 function clearanceAt(site: LandingSite, config: MissionConfig, t: number, body: BodyKind | 'combined'): number {
-  const s = computeEphemeris(site, t);
+  const s = ephemerisAt(site, t);
   // Same obstruction definition as evaluateAt/visibilityFor: the larger of the
   // terrain horizon and the mean lunar limb (curvature dip).
   const limb = s.geometry.limb.limbElevationDeg;
