@@ -38,6 +38,8 @@ jobs:
         run: npm run build
       - name: Unit tests (engine, ephemeris + Horizons validation, frames, sampling, energy, exports, catalogue, map)
         run: npm test
+      - name: Curated dataset staging tests
+        run: npm run test:curation
       - name: Geometry checks
         run: npm run test:geometry
       # The step's exit code is preserved exactly (PIPESTATUS, no `|| true`), so

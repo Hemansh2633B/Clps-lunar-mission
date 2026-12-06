@@ -27,7 +27,9 @@
     "vercel:check": "node scripts/vercel-check.mjs",
     "ci:check": "node scripts/ci-workflow-check.mjs",
     "fixture:regional": "node scripts/regional-fixture.mjs",
-    "test:regional-browser": "node scripts/regional-browser-test.mjs"
+    "test:regional-browser": "node scripts/regional-browser-test.mjs",
+    "curate:dataset": "node scripts/curate-dataset.mjs",
+    "test:curation": "node --test scripts/curate-dataset.test.mjs"
   },
   "dependencies": {
     "@fontsource/fraunces": "^5.3.0",
