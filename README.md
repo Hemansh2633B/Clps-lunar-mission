@@ -250,7 +250,10 @@ export personas A–E, data hub, story briefing), and **spice-validation**
 (kernel-gated SPICE frame evidence). The SPICE job runs on pull requests,
 manual dispatches and pushes to `main`; it is skipped on feature-branch pushes.
 
-All five jobs are green on the current branch. The latest verified runs are
+All five jobs are green on the current branch, including the SPICE job (it runs
+on pull requests). The latest verified run is
+[#47625465228](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47625465228)
+on head `b59b610`, 5/5 jobs. The preceding verified runs are
 [#47611766710](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47611766710),
 [#47612466707](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47612466707),
 [#47613427665](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47613427665),

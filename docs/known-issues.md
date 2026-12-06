@@ -165,8 +165,9 @@ tree contains the CI repair and the earlier product fixes, but **not** the
 joint-window schedule, the continuous-duration summaries or the audit.
 
 **Since then:** PR #18 (`arena/bece346b-clps-lunar-mission`) is open,
-`MERGEABLE` and green on all five jobs across five consecutive runs
-(`47611766710`, `47612466707`, `47613427665`, `47614014968`, `47614581481`).
+`MERGEABLE` and green on all five jobs across six consecutive runs
+(`47611766710`, `47612466707`, `47613427665`, `47614014968`, `47614581481`,
+`47625465228`).
 It carries the joint Sun/Earth window engine, the per-window UTC schedule table,
 the observer-height surface panorama, the 3D sky dome, the 30-minute validated
 geocentric ephemeris grid and the audit — none of which production serves yet,

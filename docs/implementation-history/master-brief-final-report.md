@@ -256,8 +256,9 @@ all remain, and their browser suites are green.
 - Go: `go test ./backend/...` — 9 packages ok; `gofmt -l backend/` empty.
 - Typecheck, production build, `ci:check`: clean.
 - Browser E2E: full suite passes locally against a live dev+API server.
-- CI: five consecutive fully green runs, 5/5 jobs each (`47611766710`,
-  `47612466707`, `47613427665`, `47614014968`, `47614581481`).
+- CI: six consecutive fully green runs, 5/5 jobs each (`47611766710`,
+  `47612466707`, `47613427665`, `47614014968`, `47614581481`, and
+  `47625465228` on the final head `b59b610`).
 - Criteria: **29 YES / 1 PARTIAL / 1 NO-by-decision** across 31 criteria —
   criteria 6 and 7 moved from PARTIAL to YES with the validated 30-minute
   geocentric grid and its persistence; the remaining PARTIAL is criterion 3

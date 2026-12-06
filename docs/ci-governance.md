@@ -391,9 +391,12 @@ or any workflow.
 
 ## 12a. Latest run record (2026-12-06)
 
-Five consecutive runs on `arena/bece346b-clps-lunar-mission` were fully green,
+Six consecutive runs on `arena/bece346b-clps-lunar-mission` were fully green,
 5/5 jobs each: **`47611766710`**, **`47612466707`**, **`47613427665`**,
-**`47614014968`**, **`47614581481`**. PR #18 is `MERGEABLE`. The local
+**`47614014968`**, **`47614581481`**, and **`47625465228`** on head `b59b610`
+(the grid + documentation commit), where all five jobs — including
+`spice-validation`, `browser` and `smoke-test` — reported success. PR #18 is
+`MERGEABLE`. The local
 verification for the same tree (446 unit tests / 45 files, Go, geometry, parity,
 planner browser suite, export personas A–E, Data Hub 19 checks) is recorded in
 [verification.md](verification.md); `npm run ci:check` and `npm run vercel:check`
