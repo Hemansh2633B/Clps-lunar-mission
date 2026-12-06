@@ -354,11 +354,13 @@ Full method, validation evidence and error analysis:
 
 ## Project status
 
-Current release: **1.12.0** (native Go backend deployable to Vercel, corrected
+Working branch: **2.1.0-draft.0 (not an accepted release)**. Production remains on the prior deployment until a separate approved release. Regional terrain, uncertainty propagation and other acceptance criteria remain incomplete; see [the engineering report](docs/implementation-history/v1.13-final-report.md).
+
+The prior 1.12.0 release provided a native Go backend deployable to Vercel, corrected
 polar map with NASA Moon Trek and LROC imagery layers, Lunar Data Hub, JPL
 Horizons verification, LOLA terrain acquisition, joint Sun+Earth mission
 windows with a per-window UTC schedule, and a validated 30-minute geocentric
-ephemeris grid; report schema 2.1.0).
+ephemeris grid; report schema 2.1.0.
 Executed evidence per release is recorded in
 [docs/verification.md](docs/verification.md); skipped and not-run gates are
 never reported as passes.
