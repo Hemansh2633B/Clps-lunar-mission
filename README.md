@@ -354,11 +354,13 @@ Full method, validation evidence and error analysis:
 
 ## Project status
 
-Current release: **1.12.0** (native Go backend deployable to Vercel, corrected
+Working branch: **2.1.0-draft.0 (not an accepted release)**. Production remains on the prior deployment until a separate approved release. Regional terrain, uncertainty propagation and other acceptance criteria remain incomplete; see [the engineering report](docs/implementation-history/v1.13-final-report.md).
+
+The prior 1.12.0 release provided a native Go backend deployable to Vercel, corrected
 polar map with NASA Moon Trek and LROC imagery layers, Lunar Data Hub, JPL
 Horizons verification, LOLA terrain acquisition, joint Sun+Earth mission
 windows with a per-window UTC schedule, and a validated 30-minute geocentric
-ephemeris grid; report schema 2.1.0).
+ephemeris grid; report schema 2.1.0.
 Executed evidence per release is recorded in
 [docs/verification.md](docs/verification.md); skipped and not-run gates are
 never reported as passes.
@@ -397,3 +399,16 @@ running it. There is no CLA.
 Application code: MIT. Bundled LROC imagery is credited to NASA/GSFC/ASU and
 used for scientific/educational visualization; asset provenance is recorded in
 [public/assets/PROVENANCE.md](public/assets/PROVENANCE.md).
+
+> **Terrain uncertainty audit (2026-12-06):** The existing companion-grid
+> `certified` label does not establish a statistical confidence interval or a
+> hard error bound. Grid alignment, NoData handling and provider error semantics
+> need further independent validation. Visibility remains nominal and local;
+> see [the audit](docs/implementation-history/v1.13-baseline-audit.md).
+
+> **Regional inspection (work in progress):** Terrain Lab can sample a
+> configured regional DEM along bounded geodesic rays and compare the sampled
+> maxima with the local mask. Missing samples remain missing. This is not a
+> complete regional visibility model and does not change mission results; no
+> regional source is bundled or newly verified. See
+> [multiscale terrain](docs/architecture/multiscale-terrain.md).

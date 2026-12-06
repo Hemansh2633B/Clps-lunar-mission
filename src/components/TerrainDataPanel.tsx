@@ -27,7 +27,7 @@ type AcquireState =
   | { phase: 'done'; result: AcquireResponse }
   | { phase: 'error'; message: string };
 
-const label = (d: DatasetEntry) => (d.kind === 'configured' ? 'Configured DEM' : d.id);
+const label = (d: DatasetEntry) => (d.kind === 'configured' ? 'Configured DEM' : d.kind === 'curated' ? `Curated · ${d.id}` : d.id);
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return <div className="lab-meta-row"><dt>{k}</dt><dd>{v}</dd></div>;
@@ -144,6 +144,7 @@ export function TerrainDataPanel({ online, datasets, datasetsError, datasetId, o
         </p>
       )}
       {online && datasetsError && <p className="lab-note warn" role="alert"><AlertTriangle size={11} /> {datasetsError}</p>}
+      {online && datasets?.curated_error && <p className="lab-note warn" role="alert"><AlertTriangle size={11} /> {datasets.curated_error}</p>}
       {online && !datasets && !datasetsError && <p className="lab-note" role="status">Loading datasets…</p>}
 
       {online && datasets && (
@@ -170,6 +171,7 @@ export function TerrainDataPanel({ online, datasets, datasetsError, datasetId, o
                 <span className={`chip ${selected.frame?.recognized ? 'nominal' : 'blocked'}`}>{selected.frame?.recognized ? 'validated' : 'not validated'}</span>
               </>} />
               <Row k="Resolution" v={selected.source.source_resolution ? `${selected.source.source_resolution.map((v) => Number(v.toPrecision(6))).join(' × ')} ${selected.source.source_resolution_unit ?? ''}` : 'Not reported'} />
+              {selected.kind === 'curated' && <Row k="Storage" v="Repository-versioned, read-only · not a runtime acquisition" />}
               <Row k="Raster" v={`${selected.source.width} × ${selected.source.height} px`} />
               <Row k="Heights" v={`${selected.source.value_kind ?? 'height'} · ${selected.source.vertical_unit ?? 'unit not declared'}`} />
               <Row k="Datum" v={selected.source.elevation_reference} />

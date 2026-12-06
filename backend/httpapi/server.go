@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"mime"
 	"net"
 	"net/http"
@@ -29,6 +30,7 @@ import (
 	"time"
 
 	"chandra/backend/catalog"
+	"chandra/backend/curated"
 	"chandra/backend/frames"
 	"chandra/backend/horizons"
 	"chandra/backend/lola"
@@ -43,6 +45,7 @@ const APIVersion = "1.1"
 type Options struct {
 	Settings        *terrain.Settings
 	Store           store.Store
+	Curated         *curated.Catalog
 	Horizons        *horizons.Client
 	HorizonsEnabled bool
 	AcquireEnabled  bool
@@ -72,6 +75,7 @@ var examples = []map[string]any{
 
 type server struct {
 	o              Options
+	curatedError   error
 	sem            chan struct{}
 	mu             sync.Mutex
 	windows        map[string]*rateWindow
@@ -153,7 +157,11 @@ func New(o Options) http.Handler {
 	if o.Deployment == "" {
 		o.Deployment = "local"
 	}
-	return &server{o: o, sem: make(chan struct{}, 4), windows: map[string]*rateWindow{},
+	var curatedError error
+	if o.Curated == nil {
+		o.Curated, curatedError = curated.Embedded()
+	}
+	return &server{o: o, curatedError: curatedError, sem: make(chan struct{}, 4), windows: map[string]*rateWindow{},
 		acquisitions: map[string]*acquisitionState{}}
 }
 
@@ -169,17 +177,18 @@ type route struct {
 }
 
 var routes = map[string]route{
-	"/api/health":                 {method: "GET", handler: (*server).health, cache: "no-store"},
-	"/api/examples":               {method: "GET", handler: (*server).examples, cache: "public, max-age=300"},
-	"/api/config":                 {method: "GET", handler: (*server).config, cache: "no-store"},
-	"/api/terrain":                {method: "POST", handler: (*server).terrain, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
-	"/api/horizon":                {method: "POST", handler: (*server).horizon, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
-	"/api/sources":                {method: "GET", handler: (*server).sources, cache: "public, max-age=300"},
-	"/api/datasets":               {method: "GET", handler: (*server).datasets, cache: "no-store"},
-	"/api/terrain/metadata":       {method: "GET", handler: (*server).metadata, limit: 120, cache: "no-store"},
-	"/api/terrain/acquire":        {method: "POST", handler: (*server).acquire, limit: 12, heavy: true, timeout: 55 * time.Second, cache: "no-store"},
-	"/api/terrain/acquire/events": {method: "GET", streamHandler: (*server).acquireEvents, limit: 30, stream: true, cache: "no-store"},
-	"/api/ephemeris/verify":       {method: "POST", handler: (*server).verify, limit: 20, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/health":                   {method: "GET", handler: (*server).health, cache: "no-store"},
+	"/api/examples":                 {method: "GET", handler: (*server).examples, cache: "public, max-age=300"},
+	"/api/config":                   {method: "GET", handler: (*server).config, cache: "no-store"},
+	"/api/terrain":                  {method: "POST", handler: (*server).terrain, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/horizon":                  {method: "POST", handler: (*server).horizon, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/terrain/regional-horizon": {method: "POST", handler: (*server).regionalHorizon, limit: 20, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/sources":                  {method: "GET", handler: (*server).sources, cache: "public, max-age=300"},
+	"/api/datasets":                 {method: "GET", handler: (*server).datasets, cache: "no-store"},
+	"/api/terrain/metadata":         {method: "GET", handler: (*server).metadata, limit: 120, cache: "no-store"},
+	"/api/terrain/acquire":          {method: "POST", handler: (*server).acquire, limit: 12, heavy: true, timeout: 55 * time.Second, cache: "no-store"},
+	"/api/terrain/acquire/events":   {method: "GET", streamHandler: (*server).acquireEvents, limit: 30, stream: true, cache: "no-store"},
+	"/api/ephemeris/verify":         {method: "POST", handler: (*server).verify, limit: 20, timeout: 50 * time.Second, cache: "no-store"},
 }
 
 func (s *server) writeJSON(w http.ResponseWriter, status int, body any) {
@@ -450,6 +459,47 @@ func (s *server) horizon(r *http.Request) (any, error) {
 	return terrain.ExtractHorizon(s.opener(body), body)
 }
 
+// regionalHorizon reads only an already configured or acquired DEM. No URLs are
+// accepted from clients. Sampling is bounded and remains nominal/indeterminate.
+func (s *server) regionalHorizon(r *http.Request) (any, error) {
+	body, err := readObject(r, "Send a regional horizon request with observer, datum and bounded sampling parameters.")
+	if err != nil {
+		return nil, err
+	}
+	num := func(key string) (float64, error) {
+		v, ok := body[key].(float64)
+		if !ok {
+			return 0, terrain.Errorf("%s must be a number.", key)
+		}
+		return v, nil
+	}
+	keys := []string{"latitude", "longitude", "observer_elevation_m", "eye_height_m", "datum_radius_m", "observer_lunar_radius_m", "start_m", "end_m", "step_m", "azimuth_step_deg"}
+	values := make([]float64, len(keys))
+	for i, key := range keys {
+		values[i], err = num(key)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if values[9] != math.Trunc(values[9]) || values[9] < 1 || values[9] > 30 {
+		return nil, terrain.Errorf("azimuth_step_deg must be an integer between 1 and 30.")
+	}
+	frame, ok := body["observer_frame"].(string)
+	if !ok {
+		return nil, terrain.Errorf("observer_frame must be a string.")
+	}
+	d, err := s.opener(body)()
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	return terrain.RegionalHorizonFromDEM(r.Context(), d, terrain.RegionalRequest{
+		Latitude: values[0], Longitude: values[1], ObserverElevationM: values[2], EyeHeightM: values[3],
+		DatumRadiusM: values[4], ObserverLunarRadiusM: values[5], StartM: values[6], EndM: values[7], StepM: values[8],
+		AzimuthStepDeg: int(values[9]), ObserverFrame: frame,
+	})
+}
+
 // ---------------------------------------------------------------- datasets
 
 var datasetID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,90}$`)
@@ -460,6 +510,19 @@ func (s *server) openDataset(id string) (*terrain.DEM, error) {
 	}
 	if !datasetID.MatchString(id) || strings.Contains(id, "..") {
 		return nil, terrain.Errorf("Unknown dataset. List available datasets with GET /api/datasets.")
+	}
+	if strings.HasPrefix(id, "curated-") {
+		if s.curatedError != nil || s.o.Curated == nil {
+			return nil, terrain.Errorf("Curated dataset catalogue is invalid.")
+		}
+		tiff, options, err := s.o.Curated.Get(id)
+		if errors.Is(err, curated.ErrNotFound) {
+			return nil, terrain.Errorf("Unknown curated dataset.")
+		}
+		if err != nil {
+			return nil, terrain.Errorf("Curated dataset failed integrity validation.")
+		}
+		return terrain.OpenReader(bytes.NewReader(tiff), int64(len(tiff)), id+".tif", options, id)
 	}
 	ctx := context.Background()
 	rawConfig, err := s.o.Store.Get(ctx, "datasets/"+id+".json")
@@ -506,6 +569,11 @@ func (s *server) describe(id, kind string) datasetEntry {
 
 func (s *server) datasets(r *http.Request) (any, error) {
 	list := []datasetEntry{s.describe("configured", "configured")}
+	if s.o.Curated != nil {
+		for _, id := range s.o.Curated.IDs() {
+			list = append(list, s.describe(id, "curated"))
+		}
+	}
 	keys, err := s.o.Store.List(r.Context(), "datasets/")
 	if err != nil {
 		s.o.Logger.Printf("dataset listing failed: %v", err)
@@ -524,7 +592,11 @@ func (s *server) datasets(r *http.Request) (any, error) {
 		})
 	}
 	sort.Slice(products, func(i, j int) bool { return products[i]["id"] < products[j]["id"] })
-	return map[string]any{"datasets": list,
+	var curatedError any
+	if s.curatedError != nil {
+		curatedError = "Curated dataset catalogue failed integrity validation."
+	}
+	return map[string]any{"datasets": list, "curated_error": curatedError,
 		"storage":     map[string]any{"kind": s.o.Store.Kind(), "persistent": s.o.Store.Persistent()},
 		"acquisition": map[string]any{"enabled": s.o.AcquireEnabled, "products": products, "max_subset_pixels": terrain.MaxSubsetPixels}}, nil
 }

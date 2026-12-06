@@ -153,3 +153,30 @@ a relay. The detailed schema is the TypeScript `src/types/mission.ts` contract.
   into a simulation run.
 - Unavailable elevation, slope, coverage and resolution remain absent/blank in
   machine-readable outputs; they are not zero-filled.
+
+### Legacy vertical uncertainty fields
+
+Existing responses may contain `vertical_uncertainty_m` and historical
+`vertical_uncertainty_certified` fields. Automatic companion certification is
+currently disabled because registration, independent metadata and error
+semantics are not established; old flags are not trusted by mission import.
+The fields remain readable for compatibility, not as a horizon error bound.
+
+### POST /api/terrain/regional-horizon (nominal inspection)
+
+JSON: `dataset_id` (optional configured dataset), `latitude`, `longitude`,
+`observer_elevation_m`, `eye_height_m`, `observer_frame`, `datum_radius_m`,
+`observer_lunar_radius_m`, `start_m`, `end_m`, `step_m`, `azimuth_step_deg`.
+Uses a previously configured or acquired DEM; clients cannot supply URLs.
+The local observer frame and datum/sphere must match the regional DEM. The
+response contains per-azimuth nominal sampled maxima, obstacle distance, sample
+counts, source metadata and ground resolution at the observer. A missing ray has
+null elevation, never zero. Bounds: 1–200,000 m range, radial step 50–10,000 m,
+azimuth step 1–30 degrees dividing 360, at most 100,000 samples. Coverage and
+uncertainty between samples remain unknown; the result is not a complete
+horizon and is not applied to mission analysis. This route is additive; existing
+contracts are unchanged.
+
+### Repository-curated datasets
+
+`GET /api/datasets` can include `kind: "curated"` entries embedded from the reviewed repository manifest. The optional `curated_error` reports an invalid catalogue; affected entries are not exposed. Each raster is size-limited and checked against its committed SHA-256. This confirms byte integrity, not scientific correctness. Curated files are read-only and independent of the reported mutable `storage`; runtime acquisitions are not written to GitHub. The manifest is initially empty. See `backend/curated/README.md`.

@@ -50,3 +50,22 @@ for (const [lat, lon, radius, quality, azStep, eye] of [
   }
 }
 console.log('Horizon parity passed: TypeScript and native Go agree on synthetic grids, ray-marched masks, coverage, edge inset and obstacle ranges.');
+
+// Independent TS/Go implementations of geodesic regional point geometry.
+// Inputs are mathematical fixtures; neither implementation is a lunar observation.
+const regionalBinary = buildCommand('chandra-regional-parity');
+const regionalCases = [
+  { Latitude: -90, Longitude: 45, Azimuth: 90, Distance: 30000, Radius: 1737400, Datum: 1737400, Observer: 2, Height: 1000 },
+  { Latitude: -89.7, Longitude: -179, Azimuth: 37, Distance: 100000, Radius: 1737400, Datum: 1737400, Observer: -100, Height: -30 },
+  { Latitude: -85, Longitude: 95, Azimuth: 270, Distance: 5000, Radius: 1737400, Datum: 1737400, Observer: 100, Height: 100 },
+];
+const regionalGo = JSON.parse(execFileSync(regionalBinary, [], { input: JSON.stringify(regionalCases), encoding: 'utf8' })) as { latitude: number; longitude: number; elevation: number }[];
+const { destinationAlongRay, sphericalElevationDeg } = await import('../src/terrain/multiscale');
+regionalCases.forEach((v, i) => {
+  const dest = destinationAlongRay({ latitudeDeg: v.Latitude, longitudeDeg: v.Longitude, lunarRadiusM: v.Radius }, v.Azimuth, v.Distance);
+  const angle = sphericalElevationDeg(v.Radius, v.Datum, v.Observer, v.Distance, v.Height);
+  assert(Math.abs(dest.latitudeDeg - regionalGo[i].latitude) < 1e-10);
+  assert(Math.abs(((dest.longitudeDeg - regionalGo[i].longitude + 540) % 360) - 180) < 1e-10);
+  assert(Math.abs(angle - regionalGo[i].elevation) < 1e-10);
+});
+console.log('Regional geometry parity passed: spherical destinations and tangent elevations, including polar and off-pole fixtures.');

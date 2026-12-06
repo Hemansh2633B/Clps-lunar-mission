@@ -1,4 +1,5 @@
-# Keep deployments small: the Go function embeds what it needs; rasters never ship.
+# Keep deployments small: raw .tif/.tiff files never ship. Explicitly reviewed
+# backend/curated/data/*.geotiff entries are size-limited and embedded in Go.
 #
 # Directory patterns are anchored to the repository root with a leading slash.
 # An unanchored name matches at every depth (gitignore rules): a bare "data"

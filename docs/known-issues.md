@@ -106,24 +106,16 @@ PGDA for real from a machine with network access; they have not been run.
   unlisted projections are refused. Convert with GDAL first.
 - **The Horizons comparison covers one site and three weeks** (Shackleton rim,
   December 2026). Agreement elsewhere is expected, not demonstrated.
-- **Local horizon only.** Acquiring a LOLA subset does not make the horizon
-  regional; subsets cover at most the 20 km analysis radius.
+- **Mission horizon remains local only.** Terrain Lab offers nominal sampled regional inspection from an operator-configured DEM, but it does not establish complete coverage or change mission visibility. Acquisition subsets cover at most the 20 km analysis radius.
 - **Catalogue blanks are real.** Many reference-frame, vertical-datum, version
   and usage-terms fields read *Not confirmed* because the provider pages
   retrieved did not state them. They were not filled in.
-- **Vertical uncertainty is ingested but conditional.** `LDEM_*_ERR` companion
-  grids (per-cell height error in metres) are now ingested alongside each LOLA
-  DEM acquisition via bounded HTTP range reads. Vertical uncertainty is
-  reported as certified (`vertical_uncertainty_m`, `vertical_uncertainty_certified`)
-  only when the companion grid passes frame/datum validation against the main
-  DEM — same MOON_ME/DE421 frame, same 1737.4 km reference radius (±1 m), and a
-  projected lunar (non-geographic) CRS. A missing, unrangeable, or mismatched
-  companion never blocks acquisition: uncertainty stays uncertified and the
-  DEM is still returned. The value flows from `backend/terrain/dem.go`
-  `SourceInfo` through the terrain JSON to `TerrainProfile.verticalUncertaintyM`
-  and the accuracy note. See `docs/verification/lola-assumptions.md` for the
-  five LOLA product assumptions, all marked ASSUMED pending PGDA label
-  verification.
+- **Vertical uncertainty is not certified.** Legacy companion-grid checks did
+  not establish independent product semantics, grid registration or complete
+  error coverage. Automatic certification is now disabled, and old certification
+  flags are not accepted for mission profiles. The DEM itself remains usable
+  subject to the existing frame and coverage gates. No horizon uncertainty
+  bounds are inferred from a legacy ERR value. See the v1.13 audit below.
 
 ### Engineering
 
@@ -396,3 +388,7 @@ unchanged).
   the site root, which is how Vercel serves it. Hosting under a sub-path
   (GitHub Pages project site) still needs the base-path asset fixes in
   [product-design.md](product-design.md).
+
+### v1.13 audit: companion uncertainty and coverage (2026-12-06)
+
+The legacy ERR companion path did not independently establish matching pixel geometry, product error semantics or complete valid error samples. Automatic certification has been disabled and legacy flags are not trusted by the mission profile. Do not use the reported number to classify visibility until product labels and alignment, units, NoData and error semantics are independently validated. The current engine does not propagate it into a horizon bound. The v1.13 audit also found that rounded mean ray coverage can mask an incomplete individual ray; the import gate now examines every reported ray. See [baseline audit](implementation-history/v1.13-baseline-audit.md) and [real-data checks](verification/v1.13-real-data-verification.md).

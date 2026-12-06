@@ -4,10 +4,11 @@
 //
 // Usage: node scripts/smoke-test.mjs [--api-port 8000] [--web-port 5173]
 // Exits non-zero on any failure. No live NASA/JPL traffic: Horizons is exercised
-// against the loopback/recorded path (or confirmed disabled), LOLA uses dry-run.
+// against a recorded loopback response; LOLA dry-run uses a synthetic loopback raster.
 
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import { buildCommand } from './go-bin.mjs';
 
 const argv = process.argv.slice(2);
@@ -65,17 +66,44 @@ async function main() {
   let apiBinary;
   try { apiBinary = buildCommand('chandra-api'); } catch (err) { fail(`cannot build chandra-api: ${err.message}`); process.exit(1); }
 
-  const api = spawn(apiBinary, ['--host', '0.0.0.0', '--port', apiPort], { stdio: ['ignore', 'pipe', 'pipe'] });
+  // Explicitly local fixtures ensure ordinary CI never depends on external services.
+  const raster = readFileSync('tests/golden/dem/extract_rough_spstere_20m.tif');
+  const recordings = {
+    "'10'": readFileSync('backend/horizons/testdata/sun_shackleton-me_2026-12-01_720m_x6.txt'),
+    "'399'": readFileSync('backend/horizons/testdata/earth_shackleton-me_2026-12-01_720m_x6.txt'),
+  };
+  let rangeRequests = 0, horizonsRequests = 0;
+  const fixture = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://fixture');
+    if (url.pathname === '/api/horizons.api') {
+      const expected = { CENTER: "'coord@301'", COORD_TYPE: "'GEODETIC'", SITE_COORD: "'359.450513,-89.900807,-1.2000'", START_TIME: "'2026-12-01 00:00'", STOP_TIME: "'2026-12-03 12:00'", STEP_SIZE: "'720 m'", QUANTITIES: "'4,20,30'", APPARENT: "'AIRLESS'", format: 'text' };
+      const body = recordings[url.searchParams.get('COMMAND')];
+      if (!body || !Object.entries(expected).every(([k, v]) => url.searchParams.get(k) === v)) { res.writeHead(503).end('No recording for query'); return; }
+      horizonsRequests++; res.writeHead(200, { 'content-type': 'text/plain' }).end(body); return;
+    }
+    if (url.pathname === '/data/LOLA_20mpp/LDEM_80S_20MPP_ADJ.TIF') {
+      const match = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
+      if (!match) { res.writeHead(416).end(); return; }
+      const start = Number(match[1]), end = Math.min(Number(match[2]), raster.length - 1);
+      if (start >= raster.length || end < start) { res.writeHead(416).end(); return; }
+      rangeRequests++; res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${raster.length}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ETag: '"synthetic-fixture"' }).end(raster.subarray(start, end + 1)); return;
+    }
+    res.writeHead(404).end();
+  });
+  const fixturePort = await new Promise(resolve => fixture.listen(0, '127.0.0.1', () => resolve(fixture.address().port)));
+  const api = spawn(apiBinary, ['--host', '0.0.0.0', '--port', apiPort], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CHANDRA_ACQUIRE: 'on', CHANDRA_HORIZONS: 'on', CHANDRA_LOLA_BASE_URL: `http://127.0.0.1:${fixturePort}/data/LOLA_20mpp`, CHANDRA_HORIZONS_BASE_URL: `http://127.0.0.1:${fixturePort}/api/horizons.api` } });
   const web = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm',
     ['run', 'dev', '--', '--port', webPort, '--strictPort'],
-    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CHANDRA_API_PORT: apiPort } });
+    { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', env: { ...process.env, CHANDRA_API_PORT: apiPort } });
 
-  const children = [api, web];
   let shuttingDown = false;
   function teardown(code = 0) {
     if (shuttingDown) return;
     shuttingDown = true;
-    for (const child of children) child.kill('SIGTERM');
+    api.kill('SIGTERM');
+    if (process.platform !== 'win32' && web.pid) { try { process.kill(-web.pid, 'SIGTERM'); } catch { /* already exited */ } }
+    else web.kill('SIGTERM');
+    fixture.close();
     setTimeout(() => process.exit(code), 500);
   }
   process.on('SIGINT', () => teardown(1));
@@ -139,24 +167,21 @@ async function main() {
     } else if (!acquire.json || acquire.json.dry_run !== true) {
       fail('dry-run LOLA acquire did not return dry_run:true');
     } else {
-      ok('dry-run LOLA acquire → 200 plan returned (real-mode refusal preserved)');
+      if (!rangeRequests) fail('dry-run did not exercise fixture range reads');
+      else ok('dry-run LOLA acquire → 200 plan from synthetic fixture range reads');
     }
   } catch (err) { fail(`dry-run LOLA acquire request failed: ${err.message}`); }
 
-  // 5. One Horizons query — the verify endpoint. CHANDRA_HORIZONS may be off in CI,
-  // so a 503 ("horizons disabled") is an acceptable, explicit answer; a crash is not.
-  // The endpoint requires site.frame + start_utc + step_minutes + samples.
+  // 5. Both targets from matching recorded responses; never a live-provider test.
   try {
     const verify = await request('POST', '/api/ephemeris/verify', {
-      site: { frame: 'MOON_ME', east_longitude_deg: 0, latitude_deg: -89.9, altitude_km: 0 },
+      site: { frame: 'MOON_ME', east_longitude_deg: 359.450513, latitude_deg: -89.900807, altitude_km: -1.2 },
       start_utc: '2026-12-01T00:00:00Z',
       step_minutes: 720,
-      samples: 3,
+      samples: 6,
     });
-    if (verify.status === 200) {
-      ok('Horizons verify → 200 (CHANDRA_HORIZONS enabled, live path reachable)');
-    } else if (verify.status === 503) {
-      ok('Horizons verify → 503 (CHANDRA_HORIZONS disabled in CI, explicit refusal)');
+    if (verify.status === 200 && horizonsRequests === 2) {
+      ok('Horizons verify → 200 from both recorded fixture responses');
     } else {
       fail(`Horizons verify returned unexpected ${verify.status}`);
     }

@@ -14,7 +14,8 @@ jobs:
   # Ordinary CI never depends on NASA/JPL/LROC network availability: service
   # integrations are exercised against recorded fixtures (backend/horizons/testdata,
   # tests/golden). Optional live tests are opt-in (CHANDRA_LIVE_TESTS=1) and never
-  # run here. The application, its tests and its deployment are Python-free.
+  # run on push or pull_request. Explicit dispatch runs separately below.
+  # The application, its tests and its deployment are Python-free.
   quality:
     name: Typecheck · build · unit · geometry · native backend · parity
     runs-on: ubuntu-latest
@@ -37,6 +38,8 @@ jobs:
         run: npm run build
       - name: Unit tests (engine, ephemeris + Horizons validation, frames, sampling, energy, exports, catalogue, map)
         run: npm test
+      - name: Curated dataset staging tests
+        run: npm run test:curation
       - name: Geometry checks
         run: npm run test:geometry
       # The step's exit code is preserved exactly (PIPESTATUS, no `|| true`), so
@@ -114,6 +117,82 @@ jobs:
             node scripts/ci-failure-summary.mjs /tmp/smoke.log
           fi
           exit "$status"
+
+  # Opt-in real network verification, never counted as fixture or production validation.
+  live-science:
+    name: Opt-in real NASA and JPL verification
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: npm ci
+      - name: Live NASA PGDA bounded acquisition (no fixtures)
+        id: nasa
+        continue-on-error: true
+        run: |
+          set +e
+          set -o pipefail
+          CHANDRA_LIVE_TESTS=1 go test ./backend/lola -run '^TestLiveLOLA$' -count=1 -v -timeout=180s 2>&1 | tee /tmp/live-nasa.log
+          result=${PIPESTATUS[0]}
+          while IFS= read -r line; do echo "::notice title=NASA live test::$line"; done < /tmp/live-nasa.log
+          exit "$result"
+      - name: Live Horizons multiple sites and epochs (no fixtures)
+        id: jpl
+        continue-on-error: true
+        run: |
+          npm run dev:api -- --port 8003 > /tmp/live-api.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8003/api/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -sf http://localhost:8003/api/health >/dev/null || (cat /tmp/live-api.log; exit 1)
+          set +e
+          set -o pipefail
+          npx tsx scripts/live-science-verification.ts 2>&1 | tee /tmp/live-jpl.log
+          result=${PIPESTATUS[0]}
+          while IFS= read -r line; do
+            [[ "$line" == SUMMARY* ]] || continue
+            line=${line//'%'/'%25'}
+            echo "::notice title=JPL live test::$line"
+          done < /tmp/live-jpl.log
+          exit "$result"
+      - name: Check and report live-test status
+        if: always()
+        env:
+          NASA: ${{ steps.nasa.outcome }}
+          JPL: ${{ steps.jpl.outcome }}
+        run: |
+          echo "::notice title=Live test outcomes::NASA: $NASA; JPL: $JPL"
+          test "$NASA" = success && test "$JPL" = success
+
+  production-readonly:
+    name: Opt-in production read-only HTTP checks
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Frontend, health and config (no changes)
+        run: |
+          set +e
+          node scripts/production-readonly-check.mjs 2>&1 | tee /tmp/production-readonly.log
+          result=${PIPESTATUS[0]}
+          while IFS= read -r line; do
+            line=${line//'%'/'%25'}
+            echo "::notice title=Production read-only::$line"
+          done < /tmp/production-readonly.log
+          exit "$result"
 
   # Builds the real Vercel output with the official CLI (no credentials needed),
   # checks the generated routing table and EXECUTES the compiled Go function
@@ -277,6 +356,23 @@ jobs:
             node scripts/ci-failure-summary.mjs /tmp/datahub.log
           fi
           exit "$status"
+      # Independent mathematical GeoTIFF: never a measured NASA acquisition.
+      - name: Regional DEM sampled inspection E2E (synthetic fixture)
+        env:
+          CHANDRA_BROWSER_CI: '1'
+          BASE_URL: http://localhost:5174/
+        run: |
+          npm run fixture:regional
+          npm run dev:full -- --api-port 8002 --web-port 5174 --dem-config "$PWD/node_modules/.cache/regional-fixture/config.json" > /tmp/regional-devfull.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:5174/ >/dev/null && curl -sf http://localhost:8002/api/config >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -sf http://localhost:5174/ >/dev/null || (cat /tmp/regional-devfull.log; exit 1)
+          curl -sf http://localhost:8002/api/config >/dev/null || (cat /tmp/regional-devfull.log; exit 1)
+          npm run test:regional-browser
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

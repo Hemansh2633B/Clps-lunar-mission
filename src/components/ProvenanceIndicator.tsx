@@ -81,7 +81,7 @@ export function ProvenanceIndicator({ site, summary, compact }: Props) {
   rows.push(['Azimuth resolution', `${t.resolutionDeg}° bins${t.effectiveResolutionM ? ` · ~${t.effectiveResolutionM.toFixed(0)} m grid` : ''}`]);
   if (t.radiusKm != null) rows.push(['Analysis radius', `${t.radiusKm} km${t.horizonRadiusKm ? ` (horizon ${t.horizonRadiusKm} km)` : ''} · ${t.analysisScale ?? 'local'}`]);
   if (t.coveragePercent != null) rows.push(['Ray coverage', `${t.coveragePercent.toFixed(1)}%`]);
-  rows.push(['Vertical uncertainty', t.verticalUncertaintyM != null ? `${t.verticalUncertaintyM} m (product)` : 'not certified by source metadata']);
+  rows.push(['Vertical uncertainty', t.verticalUncertaintyM != null ? `${t.verticalUncertaintyM} m (legacy value; not a validated bound)` : 'not certified by source metadata']);
   rows.push(['Angular uncertainty', `±${t.uncertaintyDeg}° (azimuth sampling half-width, not vertical accuracy)`]);
   rows.push(['Data confidence', confidence]);
   if (site.coordinateProvenance) rows.push(['Coordinate provenance', site.coordinateProvenance]);
