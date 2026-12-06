@@ -82,10 +82,12 @@ function blendDirection(a: V3, b: V3, f: number): V3 {
  * not the same rotation.
  */
 export function geocentricStateAt(timeMs: number): GeocentricState {
-  const t0 = nodeTime(timeMs);
-  if (t0 === timeMs) return node(timeMs);
-  const a = node(timeMs);
-  const b = node(timeMs + GRID_STEP_MS);
+  // Bracket the requested epoch rather than extrapolating from the nearest
+  // node. Floor also handles epochs before the Unix epoch correctly.
+  const t0 = Math.floor(timeMs / GRID_STEP_MS) * GRID_STEP_MS;
+  if (t0 === timeMs) return node(t0);
+  const a = node(t0);
+  const b = node(t0 + GRID_STEP_MS);
   const f = (timeMs - t0) / GRID_STEP_MS;
 
   // Blend the axis and one in-plane vector, then rebuild an orthonormal triad from

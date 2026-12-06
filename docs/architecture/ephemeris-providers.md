@@ -28,3 +28,12 @@ analytical-only provider constraint. Persistent snapshots without an identity ar
 accepted for legacy compatibility; named mismatches are rejected. Before adding
 another provider, namespace both caches by full provider/model, frame and time
 conventions and verify interpolation independently, including off-grid epochs.
+
+
+## Interpolation correction
+
+The analytical grid now brackets each off-node epoch with the floor node and its
+next node, instead of extrapolating from the nearest node for the second half
+of each interval. Regression tests check both sides of the midpoint, including
+epochs before 1970, alongside the existing 30-day analytical comparison. This
+fix does not add DE441, establish its coverage or validate a new provider.
