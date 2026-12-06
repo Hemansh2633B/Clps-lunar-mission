@@ -120,6 +120,35 @@ PGDA for real from a machine with network access; they have not been run.
   release's run; the committed images are from v1.11. The suite's assertions
   ran and passed.
 
+## Open: deployment and repository state (noticed 2026-12-05)
+
+Verified through the Vercel API and `git`, after PR #17 was merged by the owner.
+
+- PR #17 merged at 19:06 UTC into merge commit `5c521ee` ("debugging"), which
+  **has no parents**: `main` is a single-commit history carrying the full tree.
+- The merge did **add** the CI repair — the workflow, the guard, the failure
+  summariser and the layout and dataset-id fixes are all present in `main` — but
+  the branch ancestry is gone, so `git log main` shows one commit.
+- The two commits made *after* that merge, the joint Sun/Earth mission-window
+  engine (`39dbeeb`) and the master-brief audit (`dfa70244`), are **not** in
+  `main`. They remain intact on `arena/bece346b-clps-lunar-mission`.
+
+**Consequence:** production (`chandra-jet.vercel.app`, deployment
+`dpl_EpudQh4VLekKmJU9EFobLomWZf4C`, PROMOTED) serves `main` at `5c521ee`. That
+tree contains the CI repair and the earlier product fixes, but **not** the
+joint-window schedule, the continuous-duration summaries or the audit.
+
+**Owner action needed:** decide whether the single-commit `main` history is
+intentional, and merge the mission-window work so the production alias serves
+it. Rewriting the default branch to restore ancestry is destructive and was not
+attempted from this session.
+
+### Production served a tree that CI had never validated — CLOSED
+
+Before the repair, the production alias promoted a commit whose own CI never
+ran, because the workflow did not parse. All five jobs now execute and pass on
+the tree behind `5c521ee`.
+
 ## Closed in the 2026-12-05 CI repair
 
 These were found because CI had never actually run (a YAML parse error in the
