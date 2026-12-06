@@ -21,3 +21,10 @@ is implemented here. Direct NAIF/JPL access is blocked in this sandbox; the desi
 references the authoritative NAIF SPK and time required-reading documents:
 https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/req/spk.html and
 https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/req/time.html .
+
+
+The resident grid is keyed only by time and is safe only under the current
+analytical-only provider constraint. Persistent snapshots without an identity are
+accepted for legacy compatibility; named mismatches are rejected. Before adding
+another provider, namespace both caches by full provider/model, frame and time
+conventions and verify interpolation independently, including off-grid epochs.

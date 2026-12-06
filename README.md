@@ -202,11 +202,11 @@ npm run test:datahub   # Lunar Data Hub + imagery + CSP (browser)
 npm run vercel:check # Vercel configuration (add -- --build to build and execute the function locally)
 ```
 
-Current local totals on this branch: **446 unit tests across 45 files**
-(`npm test`), 9 Go package suites (`npm run test:go`), both `test:geometry`
-and `test:parity` green, and the four browser suites green (planner console,
-export personas A–E, Data Hub's 19 checks, story briefing). Every figure above
-was produced by running the command, not estimated.
+The 2026-12-06 stabilization run passed **460 Vitest tests across 48 files**;
+see the [draft stabilization report](docs/implementation-history/v2.1-stabilization-report.md)
+for command-level evidence, CI status, and limitations. This is not release or
+scientific acceptance. Application version `2.1.0-draft.0` and report schema
+`2.1.0` are separate identifiers.
 
 Browser E2E suites need the full stack running (`npm run dev:full`) in another
 terminal:

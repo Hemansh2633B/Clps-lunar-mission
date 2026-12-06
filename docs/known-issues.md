@@ -392,3 +392,17 @@ unchanged).
 ### v1.13 audit: companion uncertainty and coverage (2026-12-06)
 
 The legacy ERR companion path did not independently establish matching pixel geometry, product error semantics or complete valid error samples. Automatic certification has been disabled and legacy flags are not trusted by the mission profile. Do not use the reported number to classify visibility until product labels and alignment, units, NoData and error semantics are independently validated. The current engine does not propagate it into a horizon bound. The v1.13 audit also found that rounded mean ray coverage can mask an incomplete individual ray; the import gate now examines every reported ray. See [baseline audit](implementation-history/v1.13-baseline-audit.md) and [real-data checks](verification/v1.13-real-data-verification.md).
+
+
+## v2.1 draft integration blockers (2026-12-06)
+
+Regional sampling is an inspection-only nominal estimate, not mission visibility;
+coverage between discrete rays and source frame assertions remain unverified.
+ERR companion uncertainty is never certified or propagated as a bound; legacy
+values are not confidence intervals. The analytical ephemeris is the only runtime
+provider, not DE441. Identity-less legacy analytical cache snapshots remain
+readable and the in-memory cache is time-keyed; any future provider must isolate
+both caches. Regional mission integration, validated uncertainty propagation,
+DE441 runtime, and battery/vehicle removal remain incomplete. Real-provider
+evidence predates the stabilization commit; see the
+[stabilization report](implementation-history/v2.1-stabilization-report.md).

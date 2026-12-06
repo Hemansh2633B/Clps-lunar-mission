@@ -8,7 +8,7 @@ For a spherical reference radius R, observer radial distance r₀ and sample rad
 
 Uncertainty must use a documented error model and account for both observer and obstacle elevations, correlation, sample geometry and missing terrain. Product error grids must not automatically be treated as guaranteed bounds or statistical confidence intervals. Propagate justified bounds through a maximum envelope and clearance before classification; unknown or incomplete inputs remain indeterminate. Do not reinterpret azimuth-bin half-width as vertical error.
 
-Implementation requires bounded raster traversal in a worker or backend, tests for geometry/NoData/coverage, source inspection, and export compatibility. No source was validated live in this environment. DE441 support similarly requires an optional explicit provider with kernel checksum, coverage, frame/time-scale metadata and no silent fallback; no runtime provider is implemented by this proposal.
+Implementation requires bounded raster traversal in a worker or backend, tests for geometry/NoData/coverage, source inspection, and export compatibility. Prior live NASA subset evidence exists at an older commit, but it does not validate regional sampling. DE441 support similarly requires an optional explicit provider with kernel checksum, coverage, frame/time-scale metadata and no silent fallback; no runtime provider is implemented by this proposal.
 
 ## Experimental sampled-ray primitives
 
@@ -21,3 +21,16 @@ Coverage is a caller assertion and is not established by the module. Sampling a 
 `POST /api/terrain/regional-horizon` opens an existing configured/acquired GeoTIFF using the same dataset store and decoder as the local API. It samples native raster bilinear stencils along great-circle rays using the source CRS and an observer height supplied from the local terrain build. It rejects unrecognized/mismatched frames, different datum or sphere radii and synthetic-tagged sources. NoData or out-of-footprint stencils produce missing samples; actual I/O errors fail the request. The observer tangent angle uses the formula above. Azimuth is north through east. Each ray retains valid/total sample counts and the distance of its sampled maximum. The local and regional sampled maxima are displayed separately; their displayed maximum is only a nominal inspection, not a mission mask.
 
 Requests are limited to 200 km, 50–10,000 m radial spacing, azimuth steps dividing 360, and at most 100,000 samples; they run in the Go API with request cancellation and the existing heavy-operation semaphore. The native raster block cache bounds memory, but access patterns and latency have not been benchmarked on a real regional DEM. Source resolution is reported at the observer and varies with projection/location; it is not the same as radial sample spacing. Coverage between points and directions, interpolation smoothing and narrow ridges remain unresolved. The UI classifies coverage as incomplete and uncertainty unavailable even when every sampled stencil is valid. There is no validated hard uncertainty or complete regional visibility inference. The existing acquisition route is unchanged and still limited to 20 km crops; larger regional coverage requires an operator-configured, independently validated DEM, not an invented URL.
+
+
+## Stabilization audit
+
+The backend uses spherical destination points and tangent-frame elevation, bounded
+to 200 km and 100,000 samples with context cancellation. Bilinear stencils require
+valid pixels; missing or out-of-coverage data are unknown, not flat terrain.
+Compatibility checks compare recognized frame category, datum and radius, but
+same-category aliases and source metadata are assertions, not independent frame
+validation. Sampling does not establish continuous coverage. Terrain Lab
+comparison and JSON/CSV are separate inspection artifacts, with incomplete
+coverage disclosed; they do not affect mission visibility or reports. Desktop and
+mobile fixture tests do not constitute validation on real lunar terrain.
