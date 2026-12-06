@@ -9,6 +9,8 @@ docs one level up.
 
 | File | Release | What it records |
 |---|---|---|
+| [master-brief-final-report.md](master-brief-final-report.md) | §19 report · 2026-12 | Numbered final report for the master brief: commits, partials, non-implementations and the owner decisions they need |
+| [master-brief-audit.md](master-brief-audit.md) | audit · 2026-12 | The 31 acceptance criteria measured against repository state, plus decisions D1–D3 |
 | [v1.12-native-data.md](v1.12-native-data.md) | v1.12 · 2026-11 | Native Go backend, Vercel deployment, Polar Map correction and imagery layers, Lunar Data Hub, Horizons verification, LOLA acquisition |
 | [v1.11-integrity.md](v1.11-integrity.md) | v1.11 · 2026-11 | Exact analysis identity, session size cap, coarse-energy disclosure |
 | [v1.10-scientific-exports.md](v1.10-scientific-exports.md) | v1.10 · 2026-11-07 | Scientific export formats, reproducibility contract, session integrity |

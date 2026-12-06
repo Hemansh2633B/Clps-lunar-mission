@@ -6,6 +6,38 @@ validation, and passed from skipped — a skipped SPICE test is never reported
 as a passed validation. See `docs/scientific-method.md` for the method and its
 limits, and `docs/known-issues.md` for open engineering findings.
 
+## Browser-suite hit-test repair — executed evidence (2026-12-05)
+
+Commit `25f6d2f`. The browser job failed at the same step — `surface inspection
+pins` — on three consecutive runs (`47605838500`, `47607241138`, and a rerun of
+the latter), always on CI and never locally.
+
+**Cause, measured not guessed.** The step clicked a raw page coordinate derived
+from the canvas bounding box. It did not scroll the canvas into view and did not
+let Playwright hit-test the point, so the click could land on a neighbouring
+panel. The timeline strip is taller once it contains the schedule table, which
+moved that page coordinate off the canvas. Reproduced the sequence locally
+(timeline open, then `t`): the canvas box and viewport are unchanged, but the
+raw-coordinate click path is order- and layout-dependent.
+
+**Fix.** `canvas.scrollIntoViewIfNeeded()` then canvas-relative
+`hover`/`click` (position hit-tested by Playwright) and a canvas-relative drag
+start. **No assertion was relaxed or removed**: if something covers the canvas,
+the click now fails at the click, which is a stricter and earlier signal than
+"the inspector never pinned".
+
+**Executed.**
+
+| Check | Command | Result |
+|---|---|---|
+| Full browser suite | `CHANDRA_E2E_TIMEOUT_SCALE=2 node scripts/browser-test.mjs` against a live dev+API server | **BROWSER TESTS PASSED**, whole suite, incl. pin / orbit / reset / keyboard-orbit / top preset |
+| CI, run `47611766710` | all five jobs on `25f6d2f` | **all green** — quality, smoke, vercel-build, Browser E2E, SPICE validation |
+
+**Honesty note.** The earlier two attempts at this step in this session failed
+locally as well before the schema-independent fix landed; the sequence was
+re-run against both the branch and a detached `dd2ec05` worktree to confirm the
+failure was not introduced by the new views.
+
 ## Surface panorama and sky dome — executed evidence (2026-12-05)
 
 Commit `09ed496` on `arena/bece346b-clps-lunar-mission`. No scientific

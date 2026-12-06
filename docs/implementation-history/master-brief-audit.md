@@ -16,7 +16,7 @@ Read with [../verification.md](../verification.md) (executed gates) and
 | Backend | Go (`backend/`, one handler for local + Vercel function) — **preserved, not replaced** |
 | Frontend | React 19 + Vite + Three.js, 83 TS/TSX modules |
 | CI at audit start | **red** — a workflow YAML parse error meant no job had ever run |
-| CI now | **green**, all five jobs, PR #17 |
+| CI now | **green**, all five jobs, PR #18 head `25f6d2f` (run `47611766710`) |
 | Unit tests | 427 passing / 43 files (407 at audit start) |
 
 ## Acceptance criteria: measured state
@@ -59,7 +59,7 @@ scope removal). Criteria 18, 22 and 23 moved from PARTIAL to YES in this branch.
 | 25 | Data provenance + confidence indicators | **YES** | 4 confidence tiers, `ProvenanceIndicator`, blocked-state gating |
 | 26 | Scientific report generation | **YES** | JSON + 6 CSVs, fingerprints, schema 2.1.0 |
 | 27 | Responsive + accessible UI | **YES** | layout smoke at 1440/1024/390/320 px; keyboard paths; text alternatives; manual screen-reader protocol still unexecuted (documented) |
-| 28 | Automated tests + working CI | **YES** | 417 unit tests, 9 Go packages, 5 browser suites, 5 green CI jobs |
+| 28 | Automated tests + working CI | **YES** | 427 unit tests, 9 Go packages, 5 browser suites; run `47611766710` green on all five jobs after the E2E hit-test fix |
 | 29 | Story Tutorial preserved | **YES** | 9 chapters, spotlights, progress, personas A–E green |
 | 30 | Vehicle/battery simulations removed | **NO — deliberately** | **No fleet hangar, Starship, HLS or rover code exists** (verified by grep). Energy/battery *modelling* remains (44 references) and is a deliberate scope decision — see below |
 | 31 | Go backend + deployment compatibility | **YES** | `vercel-build` job executes the built function; `vercel:check` |

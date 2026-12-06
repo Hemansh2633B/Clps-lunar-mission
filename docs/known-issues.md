@@ -138,10 +138,16 @@ Verified through the Vercel API and `git`, after PR #17 was merged by the owner.
 tree contains the CI repair and the earlier product fixes, but **not** the
 joint-window schedule, the continuous-duration summaries or the audit.
 
-**Owner action needed:** decide whether the single-commit `main` history is
-intentional, and merge the mission-window work so the production alias serves
-it. Rewriting the default branch to restore ancestry is destructive and was not
-attempted from this session.
+**Since then:** PR #18 (`arena/bece346b-clps-lunar-mission`, head `25f6d2f`)
+is open and green on all five jobs (run `47611766710`). It carries the joint
+Sun/Earth window engine, the per-window UTC schedule table, the observer-height
+surface panorama, the 3D sky dome and the audit — none of which production
+serves yet, because production tracks `main`.
+
+**Owner action needed:** (a) merge PR #18 so the production alias serves the
+window engine and the new views; (b) decide whether the single-commit `main`
+history is intentional. Rewriting the default branch to restore ancestry is
+destructive and was not attempted from this session.
 
 ### Production served a tree that CI had never validated — CLOSED
 
