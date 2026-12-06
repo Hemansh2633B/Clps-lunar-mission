@@ -168,7 +168,9 @@ func Inspect(f *geotiff.File, options map[string]any, name string) (*DEM, error)
 			verticalUncertaintyM = vu
 		}
 	}
-	verticalUncertaintyCertified, _ := options["vertical_uncertainty_certified"].(bool)
+	// Legacy configs may assert certification without establishing alignment or
+	// error semantics. Preserve the value but do not trust that assertion.
+	verticalUncertaintyCertified := false
 	d := &DEM{File: f, CRS: crs, GT: gt}
 	d.Info = SourceInfo{
 		Filename: name, CRSName: crs.Name, CRSWKT: crs.WKT(), LunarRadiusM: a,

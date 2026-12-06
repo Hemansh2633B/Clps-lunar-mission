@@ -153,3 +153,11 @@ a relay. The detailed schema is the TypeScript `src/types/mission.ts` contract.
   into a simulation run.
 - Unavailable elevation, slope, coverage and resolution remain absent/blank in
   machine-readable outputs; they are not zero-filled.
+
+### Legacy vertical uncertainty fields
+
+Existing responses may contain `vertical_uncertainty_m` and historical
+`vertical_uncertainty_certified` fields. Automatic companion certification is
+currently disabled because registration, independent metadata and error
+semantics are not established; old flags are not trusted by mission import.
+The fields remain readable for compatibility, not as a horizon error bound.

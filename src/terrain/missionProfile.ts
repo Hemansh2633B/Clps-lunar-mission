@@ -50,21 +50,15 @@ export function terrainProfileFromHorizon(mask: HorizonMask): TerrainProfile {
   const kindLabel = mask.synthetic ? 'Synthetic demo horizon' : 'DEM-derived horizon';
   const provenance = describeSourceProvenance(mask);
 
-  // Vertical uncertainty: per-cell height error (m) from the certified
-  // LDEM_*_ERR companion grid. Undefined when not certified or not reported,
-  // so downstream displays show "not certified" rather than inventing a value.
-  const verticalUncertaintyCertified = mask.source.vertical_uncertainty_certified;
-  // Only expose a number when the companion grid passed frame/datum validation;
-  // never surface an unverified per-cell error as an authoritative value.
-  const verticalUncertaintyM = verticalUncertaintyCertified ? mask.source.vertical_uncertainty_m : undefined;
+  // Legacy certification was based on assumed companion metadata, not a
+  // validated error model or pixel registration. Do not carry it into reports.
+  const verticalUncertaintyM = undefined;
 
   let accuracyNote: string;
   if (mask.synthetic) {
     accuracyNote = `Azimuth sampling half-width is shown; vertical accuracy is not provided by the DEM metadata and is not certified. Synthetic demo terrain — procedural, no real lunar datum. Local analysis only: the horizon is ray-marched within the ${mask.radius_km} km crop (obstructions beyond ${mask.horizon_radius_km.toFixed(2)} km are not captured) — this is NOT a regional distant-horizon model. Azimuth-bin resolution is not vertical accuracy.`;
-  } else if (verticalUncertaintyM != null && verticalUncertaintyCertified) {
-    accuracyNote = `Vertical uncertainty is certified to ±${verticalUncertaintyM} m per cell by the LDEM_*_ERR companion grid (same MOON_ME/DE421 frame and 1 737.4 km datum as the DEM). Azimuth sampling half-width is shown separately and is not vertical accuracy. Local analysis only: the horizon is ray-marched within the ${mask.radius_km} km crop (obstructions beyond ${mask.horizon_radius_km.toFixed(2)} km are not captured) — this is NOT a regional distant-horizon model.`;
   } else {
-    accuracyNote = `Azimuth sampling half-width is shown; vertical accuracy is not certified by the DEM metadata (no validated LDEM_*_ERR companion grid). Local analysis only: the horizon is ray-marched within the ${mask.radius_km} km crop (obstructions beyond ${mask.horizon_radius_km.toFixed(2)} km are not captured) — this is NOT a regional distant-horizon model. Azimuth-bin resolution is not vertical accuracy.`;
+    accuracyNote = `Azimuth sampling half-width is shown; vertical accuracy is not certified; legacy LDEM_*_ERR companion validation did not establish registration or error semantics. Local analysis only: the horizon is ray-marched within the ${mask.radius_km} km crop (obstructions beyond ${mask.horizon_radius_km.toFixed(2)} km are not captured) — this is NOT a regional distant-horizon model. Azimuth-bin resolution is not vertical accuracy.`;
   }
 
   return {

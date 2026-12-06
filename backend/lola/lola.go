@@ -552,7 +552,10 @@ func validateErrCompanion(ctx context.Context, o Options, d *terrain.DEM, errURL
 	if ed.CRS == nil || ed.CRS.IsGeographic() {
 		return false, "companion grid is not a projected lunar CRS; vertical uncertainty not certified"
 	}
-	return true, "companion grid frame/datum/CRS validated against the DEM; per-cell vertical uncertainty certified"
+	// Frame and datum above are supplied by the primary DEM, not independently
+	// established for the companion. Grid registration and error semantics are
+	// also unverified. Never promote this legacy check to certification.
+	return false, "companion metadata, pixel registration and error semantics not independently verified; vertical uncertainty not certified"
 }
 
 // Plan is the bounded source window for a request, computed before any pixel
@@ -792,12 +795,12 @@ func readErrWindow(d *terrain.DEM, plan *Plan, errURL string) (float64, error) {
 		offset = f.Offset
 	}
 	for _, raw := range errValues {
-		if math.IsNaN(raw) || math.IsInf(raw, 0) {
-			continue
+		if f.IsNoData(raw) || math.IsNaN(raw) || math.IsInf(raw, 0) {
+			return 0, errors.New("companion window contains NoData or non-finite samples")
 		}
 		v := raw*scale + offset
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			continue
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return 0, errors.New("companion window contains invalid error values")
 		}
 		if v > maxErr {
 			maxErr = v

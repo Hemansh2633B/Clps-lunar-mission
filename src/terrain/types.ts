@@ -23,9 +23,9 @@ export interface TerrainSource {
   /** Native backend (API 1.1+): which stored dataset answered, and its acquisition provenance. */
   dataset_id?: string;
   provenance?: Record<string, unknown>;
-  /** Per-cell height error (m) from the validated LDEM_*_ERR companion grid. Undefined when not certified. */
+  /** Legacy reported value; not independently validated as a hard error bound. */
   vertical_uncertainty_m?: number;
-  /** True only when the companion grid passed frame/datum validation. */
+  /** Legacy assertion, not trusted for quantitative uncertainty. */
   vertical_uncertainty_certified?: boolean;
 }
 
