@@ -135,7 +135,12 @@ jobs:
       - name: Live NASA PGDA bounded acquisition (no fixtures)
         id: nasa
         continue-on-error: true
-        run: CHANDRA_LIVE_TESTS=1 go test ./backend/lola -run '^TestLiveLOLA$' -count=1 -v -timeout=180s
+        run: |
+          set -o pipefail
+          CHANDRA_LIVE_TESTS=1 go test ./backend/lola -run '^TestLiveLOLA$' -count=1 -v -timeout=180s 2>&1 | tee /tmp/live-nasa.log
+          result=${PIPESTATUS[0]}
+          while IFS= read -r line; do echo "::notice title=NASA live test::$line"; done < /tmp/live-nasa.log
+          exit "$result"
       - name: Live Horizons multiple sites and epochs (no fixtures)
         id: jpl
         continue-on-error: true
@@ -148,14 +153,21 @@ jobs:
             sleep 2
           done
           curl -sf http://localhost:8003/api/health >/dev/null || (cat /tmp/live-api.log; exit 1)
-          npx tsx scripts/live-science-verification.ts
+          set -o pipefail
+          npx tsx scripts/live-science-verification.ts 2>&1 | tee /tmp/live-jpl.log
+          result=${PIPESTATUS[0]}
+          while IFS= read -r line; do
+            line=${line//'%'/'%25'}
+            echo "::notice title=JPL live test::$line"
+          done < /tmp/live-jpl.log
+          exit "$result"
       - name: Check and report live-test status
         if: always()
         env:
           NASA: ${{ steps.nasa.outcome }}
           JPL: ${{ steps.jpl.outcome }}
         run: |
-          echo "NASA live test: $NASA; JPL live test: $JPL"
+          echo "::notice title=Live test outcomes::NASA: $NASA; JPL: $JPL"
           test "$NASA" = success && test "$JPL" = success
 
   # Builds the real Vercel output with the official CLI (no credentials needed),
