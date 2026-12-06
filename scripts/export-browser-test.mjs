@@ -23,6 +23,7 @@
  */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { launchBrowser } from './lib/browser.mjs';
+import { isSemVer } from './lib/semver.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:5173/';
 // package.json is the single source of truth for the application version (src/version.ts).
@@ -205,7 +206,8 @@ try {
     await selectSite(page, 'de Gerlache Rim 2');
     await resolved(page);
     const report = JSON.parse((await exportViaMenu(page, 'json')).body);
-    assert(/^\d+\.\d+\.\d+$/.test(APP_VERSION) && report.applicationVersion === APP_VERSION, `A: report carries the application version (${APP_VERSION})`);
+    assert(isSemVer(APP_VERSION), `A: package application version is valid SemVer (${APP_VERSION})`);
+    assert(report.applicationVersion === APP_VERSION, `A: report carries the application version (${APP_VERSION})`);
     assert(report.reportSchemaVersion === '2.1.0' && report.reportSchemaVersion !== report.applicationVersion && report.dataProvenance?.ephemerisVerification?.catalogueId === 'jpl-horizons', 'A: independent report schema version + data provenance block');
     assert(/^[0-9a-f]{64}$/.test(report.analysisFingerprint), 'A: SHA-256 analysis fingerprint');
     assert(report.timeReference === 'UTC' && report.reproducibility.siteProvenance.siteId === 'de-gerlache-rim-2', 'A: UTC + site identity');
