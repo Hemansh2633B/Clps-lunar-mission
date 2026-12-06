@@ -59,15 +59,36 @@ Moon-centred ME and principal-axis frames with explicit transforms, a frame gate
 that blocks quantitative claims when the DEM frame is unverified, and tests on the
 transform chain. Bound: the limb is a mean sphere, not real limb topography.
 
-## 5. Precompute + interpolation (criteria 6, 7) — **PARTIAL, by decision**
+## 5. Precompute + interpolation (criteria 6, 7) — **YES** (was PARTIAL)
 
-Measured: 2,000 ephemeris evaluations = 367 ms; a 30-day window at 30-minute
-sampling (1,441 samples) = 895 ms. The engine bisects visibility transitions
-adaptively instead, which bounds **event times** far more tightly than 30-minute
-interpolation, and discloses when the node budget is exhausted. Adding a second
-accuracy story with no output improvement was rejected — full reasoning in audit
-decision **D3**. A persistent ephemeris cache (7) likewise stays open with a
-stated trigger condition: profiling that shows it matters.
+This section originally recorded criteria 6 and 7 as PARTIAL by decision
+(audit **D3**), on the grounds that a 30-minute cache would add an accuracy story
+without changing any output, and that a persistent cache should wait for
+profiling that justified it. Both claims were then measured; both were wrong.
+
+The envelope is ~200 µs per ephemeris evaluation and an analysis performs
+thousands of them (2,000 evaluations = 367 ms; a 30-day window at 30-minute
+sampling = 895 ms). The dominant cost is the per-site topocentric rotation, not
+the geocentric state, so a *site-independent* 30-minute geocentric grid serves
+every site, date and comparison at once. Implemented in
+`src/engine/ephemerisGrid.ts`: interpolate the basis vectors, re-orthonormalise
+per site, interpolate Sub-Earth longitude as a signed shortest angle.
+
+Measured against the exact path over 30 days: Sun direction error
+**2.4 × 10⁻⁵°** versus an enforced **10⁻³°** bound (40× headroom), body-frame
+orthonormality 10⁻¹², exact on nodes. End-to-end `simulateMission` exact-vs-grid
+agreement: 10⁻⁵ % in percentages, 1 s in event times, **zero** visibility flips.
+Cost: 30 d @ 15 min **555 ms → 147 ms** (3.8×), 10 d **~340 → ~73 ms**.
+
+The grid is **persisted** (criterion 7): the worker ships its nodes to the main
+thread — Workers have no `localStorage`, a specification limit discovered by
+browser probe — and the main thread stores them under `chandra.ephemeris-grid.v1`
+(schema 1, ≤960 nodes, ≈100 kB) and seeds a fresh worker from them. A reloaded
+session analyses in **270 ms** against **1486 ms** cold. Details in §16a/§16b.
+
+The adaptive transition bisection described in the original text is retained
+unchanged: it bounds **event times**, which interpolation does not, and the two
+mechanisms are complementary. See `docs/verification.md`.
 
 ## 6. Terrain (LOLA GeoTIFF) — **YES**
 
@@ -149,6 +170,54 @@ page-coordinate click that no longer landed on the canvas once the timeline grew
 schedule table; fixed by hit-testing canvas-relative positions, no assertion
 weakened.
 
+## 16a. 30-minute validated interpolation — **YES** (brief criterion 6; was PARTIAL)
+
+The earlier position — that a 30-minute cache "would add an accuracy story
+without changing any output" — was measured and found wrong. The geocentric
+Moon/Sun state is the site-independent part of the ephemeris, and it is where an
+analysis spends its thousands of evaluations; the per-site topocentric rotation
+is cheap. Caching the geocentric state on a 30-minute grid and rotating at the
+requested instant therefore changes no output *and* removes 3.8× of the cost:
+
+| | Exact path | Grid path |
+|---|---|---|
+| Per-ephemeris cost | 200 µs | 7 µs (warm) |
+| 30 d @ 15 min analysis | 555 ms | 147 ms |
+| 10 d @ 15 min analysis | ~340 ms | ~73 ms |
+
+The interpolation is validated, not assumed. Basis vectors are blended and then
+Gram–Schmidt re-orthonormalised; Sub-Earth longitude uses a signed shortest
+angle so the ±180° seam cannot spike. Measured error against the exact path over
+30 days: **2.4 × 10⁻⁵°** (Sun direction), **10⁻¹²** orthonormality, exact on
+nodes — against an enforced bound of **10⁻³°**, i.e. 40× headroom. End-to-end
+`simulateMission` exact-vs-grid runs agree to 10⁻⁵ % and 1 s of event time with
+**zero** visibility flips (81.3908421 % vs 81.3908423 % illuminated). The
+adaptive transition bisection is retained unchanged: it bounds *event times*,
+which interpolation does not.
+
+## 16b. Ephemeris caching and warm start — **YES** (brief criterion 7; was PARTIAL)
+
+Two layers. The existing worker LRU result cache (36 entries, keyed by the
+canonical `simulationKey`) is unchanged. On top of it, the geocentric grid is now
+**persisted**: the worker ships its resident nodes to the main thread in a
+`gridSnapshot` message *after* it delivers the analysis, the main thread writes
+them under a versioned key (`chandra.ephemeris-grid.v1`, schema 1, ≤960 nodes
+≈ 100 kB ≈ 20 days), and a freshly spawned worker is seeded from the store
+before its first analysis.
+
+The first implementation put `localStorage` in the worker and silently stored
+nothing — **Workers do not have `localStorage` by specification**, which the
+browser probe reported verbatim. That is why the handoff is a message and the
+main thread owns the store. Validation is per node: a malformed node is dropped
+and the sound ones kept (no node depends on another); a store whose nodes are
+*all* malformed is rejected and, asserted in a test, does not clear the resident
+in-memory grid.
+
+Measured in the real app, reload included: cold session **1486 ms**, reloaded
+session **270 ms** (5.5×), with the reloaded illumination agreeing with the
+exact path to six decimal places. 19 grid tests (8 interpolation + 11
+persistence); the full suite is 446 tests across 45 files.
+
 ## 17. Preserved, as required
 
 Go backend (structure, handlers, deployment path) — **not replaced**. The
@@ -162,16 +231,24 @@ all remain, and their browser suites are green.
 | Fleet hangar, Starship/launch-vehicle sims, HLS/CLPS hangar, rover/spacecraft management | Out of scope per the brief; **no such code exists** (verified by grep), so nothing had to be deleted. |
 | Battery / state-of-charge simulation (criterion 30 = **NO by decision**) | The brief removes SoC simulation but asks to keep standalone solar-illumination maths. The retained energy model is not that duplicate: it is what turns "the Sun is visible" into "a surface mission can survive". Deleting validated scientific code to satisfy a cosmetic scope preference conflicts with engineering rule 7. Standalone illumination maths is preserved regardless. Full argument: audit **D1**. |
 | DE441 kernel | Unreachable host, 3.6 GB, cannot be faked. Audit **D2**. |
-| 30-minute interpolation cache | Would add an accuracy story without changing any output. Audit **D3**. |
-| Persistent ephemeris cache | Not implemented; profiling does not currently justify it. |
+| ~~30-minute interpolation cache~~ | **Now implemented** — see §16a; the cost measurement reversed the decision. |
+| ~~Persistent ephemeris cache~~ | **Now implemented** — see §16b. |
 
 ## 19. Open items that need the owner
 
-1. **Merge PR #18** so production serves the window engine and the new views.
+1. **Merge PR #18** so production serves the window engine, the new views and the
+   ephemeris grid. The branch is green (5/5 CI jobs, five consecutive runs) and
+   the PR is `MERGEABLE`; merging is the owner's call.
 2. **Decide about `main`'s orphan ancestry** — one commit, no parents. Repairing
    it means rewriting the default branch, which was not attempted from here.
 3. **Node version drift** on Vercel: project runtime `26.x` versus
    `engines: >=22`. Works today; pinned in `docs/deployment/vercel.md`.
+4. **Connectors left off.** `google_drive`, `google_slides` and `vercel` are
+   connected but disabled for this conversation; nothing in this work needs
+   them, but they must be enabled before they can be used.
+5. **Vercel store not connected** — no Blob store exists, so acquisition
+   persistence on the hosted deployment is untested (see
+   `docs/deployment/vercel.md`).
 
 ## 20. Final measured state
 
@@ -179,10 +256,15 @@ all remain, and their browser suites are green.
 - Go: `go test ./backend/...` — 9 packages ok; `gofmt -l backend/` empty.
 - Typecheck, production build, `ci:check`: clean.
 - Browser E2E: full suite passes locally against a live dev+API server.
-- CI: four consecutive fully green runs across the code and report commits
-  (`47611766710`, `47612466707`, `47613427665`, `47614014968`).
-- Criteria: **27 YES / 3 PARTIAL / 1 NO-by-decision** across 31 criteria
-  (audit table, commit `09ed496`).
+- CI: five consecutive fully green runs, 5/5 jobs each (`47611766710`,
+  `47612466707`, `47613427665`, `47614014968`, `47614581481`).
+- Criteria: **29 YES / 1 PARTIAL / 1 NO-by-decision** across 31 criteria —
+  criteria 6 and 7 moved from PARTIAL to YES with the validated 30-minute
+  geocentric grid and its persistence; the remaining PARTIAL is criterion 3
+  (DE441 kernel unavailable, never faked) and the NO-by-decision is criterion 30.
+- Local totals re-executed for this revision: 446 unit tests across 45 files,
+  9 Go package suites, geometry and parity checks, planner browser suite,
+  export personas A–E (644 s) and the Data Hub's 19 checks — all green.
 - Deployment: PR preview `dpl_ER6ya44VkpwNQsKBftHMbeyqtgpR` is `READY` for
   `25f6d2f`; production remains `dpl_EpudQh4VLekKmJU9EFobLomWZf4C` (`main`
   `5c521ee`).

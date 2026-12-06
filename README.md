@@ -61,6 +61,15 @@ that fail validation are blocked rather than quietly degraded.
   retrieval date and terms. Values that were not confirmed from the provider
   read *Not confirmed*; nothing is filled in by guesswork. Canadian Space
   Agency material is listed as mission reference only.
+- **Precomputed ephemeris grid** — the engine's geocentric Moon/Sun state is
+  cheap, so it is computed exactly; the expensive part is the per-site
+  topocentric rotation. A 30-minute geocentric grid, interpolated and
+  re-orthonormalised per site, makes a 30-day analysis about **3.8× faster**
+  (555 ms → 147 ms) while staying within **2.4 × 10⁻⁵°** of the exact path —
+  forty times tighter than the 10⁻³° bound the tests enforce. Nodes are
+  persisted in `localStorage` under a versioned schema and re-seeded into the
+  worker on reload, so a repeat session starts warm: **1486 ms → 270 ms**.
+  See [verification.md](docs/verification.md#30-minute-geocentric-ephemeris-grid).
 - **Independent ephemeris check** — compare the engine's Sun and Earth
   directions with NASA/JPL Horizons for the selected site, live through the
   API or offline against a recorded reference. Horizons has no terrain, so
@@ -78,11 +87,28 @@ that fail validation are blocked rather than quietly degraded.
   compare illumination, Earth obstruction, relay geometry, local slope,
   resolution and provenance. Unknown values stay explicitly unavailable;
   ranking never mixes data-confidence tiers.
-- **Reproducible exports** — JSON mission report and five CSVs (summary,
-  telemetry, energy history, visibility events, horizon mask). Every file
-  carries the app version, report schema version, a SHA-256 analysis
-  fingerprint, the effective (sanitized) configuration, and per-row
-  provenance. See [scientific-method.md §13](docs/scientific-method.md).
+- **Joint mission windows** — the Sun and Earth visibility tracks are
+  intersected into one joint track: intervals where *both* bodies are clear of
+  local terrain and the lunar limb. Each window carries UTC start/end,
+  duration, the limiting body and the blocking reason, so a planner can read a
+  schedule instead of a percentage. Longest illumination, darkness, DTE and
+  joint intervals are reported separately, from the same refined transition
+  events.
+- **Per-window schedule** — an ordered UTC table of the joint windows for the
+  selected mission, exportable as data, with a running duration total that
+  reconciles against the joint percentage.
+- **Surface panorama and 3D sky dome** — the panorama draws the terrain horizon
+  with the Sun and Earth at their true local positions; the sky dome places the
+  same geometry in an orbitable 3D view. Both read sky *positions* only and say
+  so when the epoch gate blocks terrain visibility; neither claims clearance it
+  cannot compute.
+- **Reproducible exports** — JSON mission report plus six downloadable CSVs:
+  the five analysis tables (summary, telemetry timeseries, energy/battery
+  history, visibility events, horizon mask) and the Terrain Lab's own
+  ray-marched DEM horizon table. Every file carries the app version, report
+  schema version, a SHA-256 analysis fingerprint, the effective (sanitized)
+  configuration, and per-row provenance. See
+  [scientific-method.md §13](docs/scientific-method.md).
 - **Tutorial and educational views** — the nine-chapter interactive briefing
   drives the real planner; educator mode, a searchable glossary and an optional
   3D Moon context view help explain the same Sun/Earth geometry. The briefing's
@@ -98,7 +124,8 @@ A typical CHANDRA session follows these steps:
 4. **Check Earth visibility:** Review geometric Earth visibility during the selected mission window.
 5. **Evaluate power and battery:** Examine solar energy generation, energy consumption, and battery state of charge.
 6. **Compare scenarios:** Compare up to four different landing site, date, and configuration scenarios.
-7. **Export results:** Generate JSON mission reports and CSV files for further analysis.
+7. **Read the schedule:** Inspect the per-window joint Sun+Earth schedule and the longest uninterrupted intervals.
+8. **Export results:** Generate JSON mission reports and CSV files for further analysis.
 
 All results should be interpreted according to the documented scientific assumptions, data provenance, and validation limitations of the project.
 
@@ -170,8 +197,16 @@ npm run test:go      # Go: GeoTIFF reader, projections, terrain, API, acquisitio
 npm run test:geometry  # Three.js geometry checks
 npm run test:parity    # TypeScript ↔ Go horizon ray-marcher parity
 npm run test:all     # the four above
+npm run test:exports   # export personas A–E (browser; needs the full stack)
+npm run test:datahub   # Lunar Data Hub + imagery + CSP (browser)
 npm run vercel:check # Vercel configuration (add -- --build to build and execute the function locally)
 ```
+
+Current local totals on this branch: **446 unit tests across 45 files**
+(`npm test`), 9 Go package suites (`npm run test:go`), both `test:geometry`
+and `test:parity` green, and the four browser suites green (planner console,
+export personas A–E, Data Hub's 19 checks, story briefing). Every figure above
+was produced by running the command, not estimated.
 
 Browser E2E suites need the full stack running (`npm run dev:full`) in another
 terminal:
@@ -206,20 +241,25 @@ The SPICE frame evidence is regenerated by an isolated optional Python tool in
 when kernels are absent; the CI `spice-validation` job fetches checksummed
 kernel mirrors and runs them for real.
 
-CI (`.github/workflows/ci.yml`) defines four jobs: quality (typecheck, build,
-unit, Go, geometry, parity), Vercel build validation, browser E2E (four
-Playwright suites), and independent SPICE validation. The SPICE job runs on
-pull requests, manual dispatches, and pushes to `main`; it is intentionally
-skipped on feature-branch pushes. On the repair branch (`arena/f5387ff1-clps-lunar-mission`),
-run [#45041540557](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/45041540557)
-passed quality (typecheck, build, unit, geometry, gofmt/vet/Go tests, parity)
-and the Vercel build job, and failed only the browser-E2E job at its stale
-pre-scope steps (Apollo 11/Chang'e 4 references and a `Custom`-tab-vs-footer
-click); those are fixed by the branch's follow-up, which also sets the
-documented `CHANDRA_E2E_TIMEOUT_SCALE: '3'` on the browser-E2E step (a
-GPU-less runner needs 3× patience for the terrain-lab init; assertions are
-unchanged). See [ci-governance.md](docs/ci-governance.md) for the check contract
-and run record.
+CI (`.github/workflows/ci.yml`) defines five jobs: **quality** (typecheck,
+production build, unit tests, Go `gofmt`/`vet`/tests, geometry checks,
+TypeScript↔Go horizon parity), **vercel-build** (deployment configuration
+validation), **smoke-test** (live health, config, Horizons, LOLA and imagery
+endpoints), **browser** (the Playwright interaction suites: planner console,
+export personas A–E, data hub, story briefing), and **spice-validation**
+(kernel-gated SPICE frame evidence). The SPICE job runs on pull requests,
+manual dispatches and pushes to `main`; it is skipped on feature-branch pushes.
+
+All five jobs are green on the current branch. The latest verified runs are
+[#47611766710](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47611766710),
+[#47612466707](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47612466707),
+[#47613427665](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47613427665),
+[#47614014968](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47614014968)
+and [#47614581481](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47614581481),
+each with 5/5 jobs passing. The browser job sets the documented
+`CHANDRA_E2E_TIMEOUT_SCALE: '3'`: a GPU-less runner needs 3× patience for the
+terrain-lab initialization, and no assertion is relaxed by it. See
+[ci-governance.md](docs/ci-governance.md) for the check contract and run record.
 
 ## Architecture
 
@@ -313,7 +353,9 @@ Full method, validation evidence and error analysis:
 
 Current release: **1.12.0** (native Go backend deployable to Vercel, corrected
 polar map with NASA Moon Trek and LROC imagery layers, Lunar Data Hub, JPL
-Horizons verification, LOLA terrain acquisition; report schema 2.1.0).
+Horizons verification, LOLA terrain acquisition, joint Sun+Earth mission
+windows with a per-window UTC schedule, and a validated 30-minute geocentric
+ephemeris grid; report schema 2.1.0).
 Executed evidence per release is recorded in
 [docs/verification.md](docs/verification.md); skipped and not-run gates are
 never reported as passes.

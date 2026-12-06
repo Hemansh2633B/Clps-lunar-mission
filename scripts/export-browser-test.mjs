@@ -28,6 +28,9 @@ const BASE = process.env.BASE_URL || 'http://localhost:5173/';
 // package.json is the single source of truth for the application version (src/version.ts).
 const APP_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const OUT = 'screenshots';
+// Patience for software-rendered (GPU-less) browsers. It scales every wait below and
+// never changes an assertion. See scripts/browser-test.mjs for the same knob.
+const SCALE = Number(process.env.CHANDRA_E2E_TIMEOUT_SCALE) || 1;
 mkdirSync(OUT, { recursive: true });
 const browser = await launchBrowser();
 
@@ -50,7 +53,7 @@ async function newPage({ viewport = { width: 1600, height: 1000 } } = {}) {
   const page = await ctx.newPage();
   // CHANDRA_E2E_TIMEOUT_SCALE stretches the default action timeout for software-rendered
   // browsers (no GPU). It changes patience only, never an assertion.
-  page.setDefaultTimeout(45000 * (Number(process.env.CHANDRA_E2E_TIMEOUT_SCALE) || 1));
+  page.setDefaultTimeout(45000 * SCALE);
   page.on('pageerror', (e) => allErrors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') allConsole.push(m.text()); });
   return page;
@@ -168,7 +171,7 @@ async function setupRealDemMocks(page) {
   return {
     buildRealDem: async () => {
       await page.waitForSelector('.terrain-lab');
-      await page.waitForFunction(() => document.querySelector('#terrain-mode')?.value === 'real', null, { timeout: 20000 });
+      await page.waitForFunction(() => document.querySelector('#terrain-mode')?.value === 'real', null, { timeout: 20000 * SCALE });
       await page.locator('#terrain-mode').selectOption('real');
       await page.locator('.terrain-lab').getByRole('button', { name: 'Build terrain' }).click();
       await page.waitForFunction(() => window.__CHANDRA_TERRAIN__?.mode === 'real', null, { timeout: 30000 });

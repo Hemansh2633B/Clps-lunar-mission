@@ -3,6 +3,32 @@
 Open limitations first, then defects found and closed, most recent release
 first. Executed gate results live in [verification.md](verification.md).
 
+## Defects found and closed in the ephemeris-grid pass (2026-12-06)
+
+- **`localStorage` in a Web Worker silently persisted nothing.** The first
+  `gridPersistence` implementation ran inside `simulation.worker.ts`, where
+  `localStorage` is not defined at all — the write threw, the `catch` swallowed
+  it, and the app reported success it had not achieved. Root-caused with a
+  browser probe (`localStorage is unavailable in this browser`). **Closed:** the
+  worker ships nodes to the main thread in a `gridSnapshot` message and the main
+  thread owns the store; seeding goes back to the worker as a `seedGrid`
+  message. The integration test asserts on a real `localStorage` and a real
+  reload, so the silent-success failure mode cannot come back unnoticed.
+- **An all-or-nothing restore discarded sound nodes.** A single corrupt node
+  caused the whole store to be rejected. **Closed:** each node is validated on
+  its own (no node depends on another), the corrupt one is dropped and rebuilt
+  when needed; a store whose nodes are *all* malformed is still rejected, and a
+  test asserts that rejection leaves the resident grid intact.
+- **`test:datahub` asserted on a URL path with the wrong segment.** The
+  out-of-footprint check ran `/[\/]7[\/]|[\/]6[\/]/` over the tile URL, but
+  the level is segment 4 (`…/4/7/7.png` is level **4**, row 7, column 7), so the
+  check flagged a level-4 tile that was genuinely inside the product footprint.
+  A 5° view centred near the pole still overlaps the bbox, so requesting one
+  tile there is correct behaviour, not a defect. **Closed:** the test parses the
+  level segment, waits for the request stream to go quiet, and asserts that a
+  1.25° out-of-footprint view requests nothing at level ≥ 6. No assertion was
+  weakened — the check now measures what its name says.
+
 ## Open in the far-side analysis upgrade
 
 - **No bundled/active global far-side DEM product.** The built-in LOLA
@@ -138,11 +164,13 @@ Verified through the Vercel API and `git`, after PR #17 was merged by the owner.
 tree contains the CI repair and the earlier product fixes, but **not** the
 joint-window schedule, the continuous-duration summaries or the audit.
 
-**Since then:** PR #18 (`arena/bece346b-clps-lunar-mission`, head `25f6d2f`)
-is open and green on all five jobs (run `47611766710`). It carries the joint
-Sun/Earth window engine, the per-window UTC schedule table, the observer-height
-surface panorama, the 3D sky dome and the audit — none of which production
-serves yet, because production tracks `main`.
+**Since then:** PR #18 (`arena/bece346b-clps-lunar-mission`) is open,
+`MERGEABLE` and green on all five jobs across five consecutive runs
+(`47611766710`, `47612466707`, `47613427665`, `47614014968`, `47614581481`).
+It carries the joint Sun/Earth window engine, the per-window UTC schedule table,
+the observer-height surface panorama, the 3D sky dome, the 30-minute validated
+geocentric ephemeris grid and the audit — none of which production serves yet,
+because production tracks `main`.
 
 **Owner action needed:** (a) merge PR #18 so the production alias serves the
 window engine and the new views; (b) decide whether the single-commit `main`
@@ -359,8 +387,9 @@ unchanged).
   product. The optional workflow is not a required check. Execution status is
   recorded per run in verification.md.
 - **Repository owner actions remain outstanding.** Rename to `chandra`,
-  description, and branch protection with the exact CI check names (four jobs
-  since v1.12); see [ci-governance.md](ci-governance.md). This environment
+  description, and branch protection with the exact CI check names (five jobs
+  since the SMOKE and SPICE jobs joined the contract); see
+  [ci-governance.md](ci-governance.md). This environment
   cannot enable them.
 - **Project-subpath static hosting is unverified.** The console is built for
   the site root, which is how Vercel serves it. Hosting under a sub-path

@@ -1,6 +1,7 @@
 import type { AnalysisAssessment, EvaluatedSample, LandingSite, MissionConfig, SamplingInfo, SimulationResult, TransitionDiagnostics } from '../types/mission';
 import { DAY_MS, clamp } from './constants';
 import { computeEphemeris } from './ephemeris';
+import { ephemerisAt } from './ephemerisGrid';
 import { findTransitions, visibilityFor, TRANSITION_MIN_STEP_MS, TRANSITION_NODE_BUDGET } from './horizonPhysics';
 import { computePower, summarizeMission } from './powerComms';
 import { integrateMissionEnergy } from './integration';
@@ -41,8 +42,16 @@ export function slopeOf(site: LandingSite): SlopeSpec | null {
  * the lunar limb (curvature), the local terrain mask, and the local horizontal
  * plane. Relay geometry is evaluated only when a relay state is configured.
  */
-export function evaluateAt(site: LandingSite, timeMs: number, config: MissionConfig): EvaluatedSample {
-  const eph = computeEphemeris(site, timeMs);
+/**
+ * Evaluate one epoch.
+ *
+ * `exact` (default) runs the full ephemeris from scratch. `grid` uses the validated
+ * 30-minute precomputed geocentric grid, which is what the window analysis and the
+ * energy quadrature use; the site's own geometry is derived exactly either way, and
+ * `tests/ephemeris-grid.test.ts` enforces the difference stays below 1e-3°.
+ */
+export function evaluateAt(site: LandingSite, timeMs: number, config: MissionConfig, source: 'exact' | 'grid' = 'exact'): EvaluatedSample {
+  const eph = source === 'grid' ? ephemerisAt(site, timeMs) : computeEphemeris(site, timeMs);
   const limbFloorDeg = eph.geometry.limb.limbElevationDeg;
   const sunVisibility: EvaluatedSample['sunVisibility'] = {
     ...visibilityFor('sun', eph.sun.elevationDeg, eph.sun.azimuthDeg, site.terrain, 0, limbFloorDeg),
@@ -149,7 +158,7 @@ export function simulateMission(site: LandingSite, startMs: number, endMs: numbe
       const timeMs = i === count - 1 ? endMs : startMs + i * effectiveStepMs;
       if (i > 0) maxGapMs = Math.max(maxGapMs, timeMs - prev);
       prev = timeMs;
-      samples.push(evaluateAt(site, timeMs, cfg));
+      samples.push(evaluateAt(site, timeMs, cfg, 'grid'));
       if (onProgress && i % progressEvery === 0) onProgress({ phase: 'sampling', fraction: (i / count) * 0.6 });
     }
     const sampling: SamplingInfo = {

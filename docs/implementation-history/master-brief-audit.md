@@ -16,7 +16,7 @@ Read with [../verification.md](../verification.md) (executed gates) and
 | Backend | Go (`backend/`, one handler for local + Vercel function) — **preserved, not replaced** |
 | Frontend | React 19 + Vite + Three.js, 83 TS/TSX modules |
 | CI at audit start | **red** — a workflow YAML parse error meant no job had ever run |
-| CI now | **green**, all five jobs, PR #18 head `25f6d2f` (run `47611766710`) |
+| CI now | **green**, all five jobs, five consecutive runs (`47611766710`, `47612466707`, `47613427665`, `47614014968`, `47614581481`); PR #18 `MERGEABLE` |
 | Unit tests | 427 passing / 43 files (407 at audit start) |
 
 ## Acceptance criteria: measured state
@@ -30,6 +30,11 @@ this branch), **3 PARTIAL** (3 DE441 kernel, 6 precompute cache, 7 persistent
 ephemeris cache), **1 NO by decision** (30, battery/SoC simulation — an explicit
 scope removal). Criteria 18, 22 and 23 moved from PARTIAL to YES in this branch.
 
+**Current tally (2026-12-06): 29 YES / 1 PARTIAL / 1 NO by decision.** Criteria
+6 and 7 moved to YES when the 30-minute geocentric grid and its persistence were
+built and measured — the D3 reasoning below is reversed, and the numbers are in
+`docs/verification.md`.
+
 | # | Criterion | State | Evidence / gap |
 |---|---|---|---|
 | 1 | Curated south-pole site selection | **YES** | 15 curated sites incl. Shackleton rim, Haworth rim, Connecting Ridge, Malapert Massif, de Gerlache, Cabeus B, Slater Plain; `SiteCatalog` + `tests/catalogue.test.ts` |
@@ -37,8 +42,8 @@ scope removal). Criteria 18, 22 and 23 moved from PARTIAL to YES in this branch.
 | 3 | Verified ephemeris or documented unavailability | **PARTIAL** | astronomy-engine analytic models (VSOP87/NOVAS-class), **not** a DE441 kernel. The Horizons/SPICE comparison exists (`src/verification/horizons.ts`, recorded fixtures + live) and `docs/verification.md` states what it covers. A DE441 kernel path is not integrated — see §"Decisions" |
 | 4 | ME/PA frame handling + documented transforms | **YES (bounded)** | `src/engine/lunarFrame.ts` allowlists MOON_ME/PA (DE421) + IAU 2015, classifies unknown frames as blocked, and discloses a ≤0.0039° constant-rotation residual. It is a constant rotation, not SPICE time-dependent transformation — disclosed |
 | 5 | 30-day analysis support | **YES** | `MISSION_LIMITS.durationDays` 1–90; joint-window tests run 30 days |
-| 6 | 30-min precomputation + validated interpolation | **PARTIAL** | Samples are configurable (`stepMinutes`, default 15, max 240) and the *transition engine* bisects crossings to sub-second, which is stronger than naive interpolation. There is **no** separate 30-min precomputed/interpolated cache with a published error bound |
-| 7 | Ephemeris caching | **PARTIAL** | Worker LRU cache (36 entries) keyed by canonical `simulationKey`; no persistent ephemeris sample cache |
+| 6 | 30-min precomputation + validated interpolation | **YES** | `src/engine/ephemerisGrid.ts` caches the site-independent geocentric Moon/Sun state on a 30-minute grid (`GRID_STEP_MS`, `GRID_NODE_LIMIT` 2880) and interpolates it per site, re-orthonormalising the body frame. Measured off-node error over 30 days is **2.4 × 10⁻⁵°** against the enforced `GRID_MAX_INTERPOLATION_ERROR_DEG` of **10⁻³°** (40× headroom), with exact agreement on nodes. End-to-end `simulateMission` grid vs exact runs agree to 10⁻⁵ % and 1 s of event time with zero visibility flips. Evidence: `docs/verification.md` §"30-minute geocentric ephemeris grid". (Originally recorded PARTIAL under D3; see the reversal note below.) |
+| 7 | Ephemeris caching | **YES** | Two layers: the worker LRU result cache (36 entries) keyed by canonical `simulationKey`, and a **persistent** geocentric grid in `localStorage` (`chandra.ephemeris-grid.v1`, schema 1, ≤960 nodes ≈ 100 kB) written by the main thread from a worker snapshot and re-seeded into a fresh worker. A reloaded session analyses in **270 ms** where a cold one needs **1486 ms**. Per-node validation: corrupt nodes are dropped, an all-corrupt store is rejected without clearing the live grid. 11 tests. |
 | 8 | NASA LOLA terrain integration | **YES (bounded)** | 5 south-polar PGDA COG products, bounded range-only acquisition, provenance + SHA-256. No global/far-side or north-pole product shipped (documented in `known-issues.md`) |
 | 9 | GeoTIFF + projection handling | **YES** | `backend/geotiff`, `backend/lunarcrs`; Moon 2000 stereographic; golden tests vs recorded GDAL output |
 | 10 | 360° terrain skyline | **YES** | `backend/terrain/horizon.go` ray-march, `HorizonPanorama` interactive 360° with azimuth/elevation hover |
@@ -96,15 +101,47 @@ papered over. Integrate DE441 by: adding a kernel-path config, reading
 coverage from the SPK segment, and comparing to the current engine before
 switching any confidence tier.
 
-**D3 — Interpolation is not the accuracy mechanism here.** The brief asks for
-30-minute interpolation with a validated error bound. The engine instead
-bisects visibility transitions adaptively to `TRANSITION_MIN_STEP_MS` and
-discloses when the node budget is exhausted (`transitionDiagnostics`), which
-bounds the *event times* far more tightly than 30-minute interpolation would.
-Adding an independent 30-minute sample cache would introduce a second accuracy
-story without improving any output. Left as PARTIAL and explained.
+**D3 — Interpolation (REVERSED).** This entry originally argued that the brief's
+30-minute interpolation would "add a second accuracy story without improving any
+output", and criterion 6 was left PARTIAL on that basis. That reasoning was
+wrong on both counts and the work has since been done:
+
+- *Wrong on cost.* The envelope measured here is ~200 µs per ephemeris
+  evaluation, and an analysis performs thousands of them. A site-independent
+  geocentric grid at 30 minutes makes a 30-day analysis **3.8×** faster
+  (555 ms → 147 ms) and a reloaded session **5.5×** faster than cold.
+- *Wrong on risk.* Topocentric rotation, not geocentric state, is the expensive
+  step, so blending the *geocentric* basis and re-orthonormalising per site is
+  both cheap and safe: measured error **2.4 × 10⁻⁵°**, 40× inside the enforced
+  bound, and summary outputs identical to the exact path to 10⁻⁵ %.
+
+The adaptive transition bisection described above is retained unchanged — it
+bounds *event times*, which interpolation does not, and the two mechanisms are
+complementary rather than competing. See `docs/verification.md` for the numbers
+and the tests.
 
 ## What was implemented in this pass
+
+### The ephemeris-grid pass (2026-12-06)
+
+- `src/engine/ephemerisGrid.ts` — 30-minute geocentric grid, Gram–Schmidt
+  re-orthonormalisation, signed-shortest-angle Sub-Earth longitude,
+  `GRID_MAX_INTERPOLATION_ERROR_DEG` = 10⁻³° enforced against a measured
+  2.4 × 10⁻⁵°.
+- `ephemerisAt` wired into `integration.ts`, `simulation.ts` and — the largest
+  win — `horizonPhysics.ts`'s transition refinement. The exact path remains the
+  default (`source: 'exact'`), so any disagreement can be reproduced.
+- `src/engine/gridPersistence.ts` — versioned `localStorage` store owned by the
+  main thread, because **Workers have no `localStorage`**. Worker → main
+  `gridSnapshot`, main → worker `seedGrid`.
+- Tests: `tests/ephemeris-grid.test.ts` (8) and
+  `tests/ephemeris-grid-persistence.test.ts` (11). The suite is now 446 tests
+  across 45 files.
+- Harness defect closed: the Data Hub footprint assertion matched the URL's
+  **row** segment instead of its **level**, so it flagged a genuinely
+  in-footprint level-4 tile; it now parses the level and waits for the request
+  stream to settle. See `docs/verification.md`.
+
 
 See `docs/verification.md` §"Mission-window schedule" and commit `39dbeeb`:
 joint (Sun ∧ Earth) windows, three continuous-duration summaries, CSV export
@@ -118,5 +155,6 @@ fields, timeline-strip display, and 10 reconciliation tests.
    comparison against the current engine; no tier change without evidence.
 3. ~~**Surface view** (criterion 22)~~ — **done**, commit `09ed496`.
 4. ~~**Sky dome** (criterion 23)~~ — **done**, commit `09ed496`.
-5. Persistent ephemeris/sample cache (criterion 7) if profiling shows it
+5. ~~Persistent ephemeris/sample cache (criterion 7)~~ — **done**; see the
+   geocentric grid above.
    matters on ordinary hardware.

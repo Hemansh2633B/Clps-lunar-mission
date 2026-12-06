@@ -3,6 +3,7 @@ import { GraduationCap, BookOpen, ListChecks, AlertTriangle } from 'lucide-react
 import type { AppMode, GuidedScenario, LandingSite, MissionConfig, Scenario, SimulationResult } from './types/mission';
 import { LANDING_SITES, makeCustomSite } from './data/landingSites';
 import { DEFAULT_CONFIG, analysisWindow, evaluateAt } from './engine/simulation';
+import { lastGridPersistenceReport } from './engine/simulationClient';
 import { assessTerrainEligibility } from './engine/analysisStatus';
 import { DAY_MS, HOUR_MS, clamp, formatCoord } from './engine/constants';
 import { useSimulation } from './hooks/useSimulation';
@@ -459,6 +460,20 @@ export default function App() {
   useEffect(() => {
     if (needsTimeline) setTimelineOpen(true);
   }, [needsTimeline]);
+
+  // Ephemeris-grid persistence is owned by the simulation worker, which is where the
+  // analysis (and therefore the grid) actually lives. The main thread only surfaces a
+  // store failure once, because a silent "your analyses will be slower next reload"
+  // is the kind of thing a user should be able to see.
+  const gridNoticeRef = useRef(false);
+  useEffect(() => {
+    if (!missionSim.data || gridNoticeRef.current) return;
+    const report = lastGridPersistenceReport();
+    if (report?.status === 'skipped' && report.reason) {
+      gridNoticeRef.current = true;
+      notify(`Ephemeris grid not persisted: ${report.reason}. Analyses still run from memory.`);
+    }
+  }, [missionSim.data, notify]);
 
   // Chapter 7 needs RESOLVED results for every pinned scenario, even before the
   // matrix mounts them. Requests are refcounted alongside the matrix's own hooks.

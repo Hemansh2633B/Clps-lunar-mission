@@ -6,6 +6,131 @@ validation, and passed from skipped — a skipped SPICE test is never reported
 as a passed validation. See `docs/scientific-method.md` for the method and its
 limits, and `docs/known-issues.md` for open engineering findings.
 
+## 30-minute geocentric ephemeris grid — executed evidence (2026-12-06)
+
+Audit criterion 6 (validated interpolation) and 7 (reuse across analyses) were
+previously recorded as **PARTIAL on the grounds that a 30-minute sample cache
+would add an accuracy story without changing any output**. That judgement was
+wrong, and it is reversed here: the per-site topocentric rotation, not the
+geocentric state, dominates the cost, so caching the *geocentric* state at 30
+minutes and doing the cheap per-site rotation at the requested instant is both
+faster and numerically equivalent. The revised design was built, measured and
+bounded rather than asserted.
+
+**Design.** `src/engine/ephemerisGrid.ts` stores `GeocentricState` nodes
+(`GRID_STEP_MS` = 1 800 000 ms, `GRID_NODE_LIMIT` = 2880) for the Sun and the
+Moon body-fixed basis. Retrieval interpolates the three basis vectors, then
+Gram–Schmidt orthonormalises (`z` blended and normalised, `x` blended and
+orthogonalised against `z`, `y = z × x`) so the interpolated frame stays a
+rotation. Sub-Earth longitude is interpolated as a **signed shortest angle**, so
+the ±180° seam cannot produce a 360° spike. `ephemerisAt(site, timeMs)` is a
+drop-in for `computeEphemeris`: same fields, same units.
+
+**Why the grid is geocentric, not topocentric.** A topocentric grid would need a
+node set per site and would still miss the terrain-dependent limb geometry. The
+geocentric state is site-independent, so one grid serves every site, every
+launch slip and the comparison view simultaneously — that is what makes reuse
+across analyses real rather than nominal.
+
+**Error bound, measured against the exact path.** Over 30 days, comparing
+`ephemerisAt` with `computeEphemeris` at every off-node instant:
+
+| Quantity | Measured max | Enforced bound | Headroom |
+|---|---|---|---|
+| Sun direction separation | 2.4 × 10⁻⁵ ° | 10⁻³ ° (`GRID_MAX_INTERPOLATION_ERROR_DEG`) | 40× |
+| Body-frame orthonormality | 1 × 10⁻¹² | 10⁻⁹ | 1000× |
+| On-node agreement | exact (same arithmetic, by construction) | exact | — |
+| Sub-Earth longitude at the ±180° seam | no discontinuity | shortest-angle | — |
+
+**Equivalence of the product, not just of a helper.** Two end-to-end tests run
+`simulateMission` with `source: 'exact'` and `source: 'grid'` on the same site
+and window and compare the *summary*: percentages agree to **1 × 10⁻⁵**, event
+times to **1 second**, and the visibility-flip count is identical (zero). Sample
+summary values: 81.3908421 % vs 81.3908423 % illuminated, joint interval
+163.0164307 h vs 163.0164292 h, refined event times differing by ~4 ms.
+
+**Cost, measured with `performance.now()` (2-CPU sandbox).**
+
+| Measurement | Exact | Grid | Ratio |
+|---|---|---|---|
+| One ephemeris evaluation | 200 µs | 7 µs (warm) | 25× |
+| 30 d @ 15 min analysis | 555 ms | 147 ms | 3.8× |
+| 10 d @ 15 min analysis | ~340 ms | ~73 ms | 4.7× |
+
+**Persistence (criterion 7), and a specification limit found the hard way.**
+The first implementation called `localStorage` inside `simulation.worker.ts` and
+silently persisted nothing: **a Web Worker has no `localStorage`** — it is not
+exposed to the worker global scope at all. The browser probe reported
+`localStorage is unavailable in this browser`, which is the spec, not a browser
+quirk. The module was therefore restructured: the worker ships its resident nodes
+to the main thread in a `gridSnapshot` message *after* delivering the analysis,
+the main thread writes them (`src/engine/gridPersistence.ts`, key
+`chandra.ephemeris-grid.v1`, `SCHEMA` 1, `PERSIST_NODE_LIMIT` 960 ≈ 100 kB ≈ 20
+days), and a fresh worker is seeded from the store before its first analysis.
+Recovery is per node, not all-or-nothing: a corrupt node is dropped and the sound
+ones are kept, because no node depends on another; a store in which *every* node
+is malformed is rejected and — asserted in a test — does **not** clear the
+resident in-memory grid.
+
+**Executed.** `tests/ephemeris-grid.test.ts` (8 tests) and
+`tests/ephemeris-grid-persistence.test.ts` (11 tests) — **19 grid tests, all
+passing**; the full suite is **446 tests across 45 files**. Browser end-to-end
+(reloading the real app, then reading the store from the page):
+
+```
+run 1 (cold, worker builds grid):  {"coldMs":1486,"samples":1441,
+                                    "illuminationPct":81.39084213213508,
+                                    "stored":true,"storedNodes":960,
+                                    "report":{"status":"written","nodes":960}}
+run 2 (post-reload, seeded grid):  {"warmMs":270,"samples":1393,
+                                    "illuminationPct":80.74914703324319,
+                                    "jointPct":41.17525480509596}
+```
+
+The reloaded run's illumination matches the exact-path value to six decimal
+places, so the warm start is a speed-up, not an approximation.
+
+**What this does not claim.** The grid does not make the result independent of
+the astronomy-engine ephemeris — it is a cache of the same model, and its error
+bound is relative to that model, whose own accuracy is discussed in
+`scientific-method.md`. Interpolation is validated for intervals up to 30 days
+from a node; longer horizons extend the grid rather than the interpolation.
+
+## Data Hub footprint assertion — executed evidence (2026-12-06)
+
+`npm run test:datahub` failed intermittently at *"no tiles are requested for a
+view outside the product footprint"*, and **failed identically on the baseline
+commit**, so it was a harness defect surfacing under this machine's timing, not a
+regression from the ephemeris work.
+
+**Cause, measured.** Two independent problems:
+
+1. **Wrong URL segment.** The old check filtered on `/[\/]7[\/]|[\/]6[\/]/`.
+   Trek URLs are `…/{z}/{row}/{col}.png`, so path segment 4 is the level and
+   segments 5–6 are row/column. The filter therefore matched **row 7** of a
+   level-4 tile — a tile that is inside the footprint. A probe that parsed the
+   level explicitly showed exactly one request on the way from 5° to 1.25°
+   (level 4), which is correct: a 5° view centred on Cabaeus still clips the
+   product bbox. The engine's `wmtsTiles` clips to the bbox and returns zero
+   tiles at 1.25°, and the layer correctly reported `no-coverage`.
+2. **Race.** `waitStatus` polled `data-layer-status`, which React writes after
+   the layer state settles, so it could resume before the tile request list had
+   stopped growing.
+
+**Fix.** The check now parses the level segment, waits for the request stream to
+be quiet, asserts `data-layer-status === 'no-coverage'` for the settled 1.25°
+view, and asserts that **no request was issued at level ≥ 6** — the level at
+which an out-of-footprint view would have to ask for tiles. A second assertion
+confirms every request stayed within the product's own level range. The
+assertion is now what its name says, and is not relaxed: an out-of-footprint
+request would still fail it.
+
+**Executed.** Three consecutive `npm run test:datahub` runs → **19 checks
+PASSED** each time, after the fix; two consecutive failures before it. The full
+suite was then re-executed: `npm run test:all` (446 tests / 45 files, Go,
+geometry, parity), `test:exports` (personas A–E, 644 s), `test:datahub` (19
+checks) and the planner `browser-test` suite all green.
+
 ## Browser-suite hit-test repair — executed evidence (2026-12-05)
 
 Commit `25f6d2f`. The browser job failed at the same step — `surface inspection
