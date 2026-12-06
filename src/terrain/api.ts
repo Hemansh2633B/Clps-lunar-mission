@@ -1,5 +1,5 @@
 import type {
-  AcquireResponse, DatasetMetadata, DatasetsResponse, HorizonMask, SourcesResponse, TerrainConfig, TerrainData, TerrainExample, TerrainMode, TerrainQuality,
+  AcquireResponse, DatasetMetadata, DatasetsResponse, HorizonMask, SourcesResponse, TerrainConfig, TerrainData, TerrainExample, TerrainMode, TerrainQuality, RegionalHorizon, RegionalRequest,
 } from './types';
 import type { HorizonsVerifyResponse } from '../verification/horizons';
 
@@ -71,6 +71,7 @@ export const terrainApi = {
   examples: () => request<{ examples: TerrainExample[] }>('/api/examples'),
   terrain: (body: TerrainRequest) => request<TerrainData>('/api/terrain', post(body)),
   horizon: (body: TerrainRequest & { az_step_deg?: number; eye_height_m?: number }) => request<HorizonMask>('/api/horizon', post(body)),
+  regionalHorizon: (body: RegionalRequest) => request<RegionalHorizon>('/api/terrain/regional-horizon', post(body)),
   /** Data Hub catalogue plus what this deployment can actually do. */
   sources: () => request<SourcesResponse>('/api/sources', undefined, 20_000),
   /** Configured DEM and acquired subsets. */

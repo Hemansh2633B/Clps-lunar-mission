@@ -179,3 +179,13 @@ The Von Kármán coordinate is a published landing-point reference; the added
 region, not a surveyed landing site. For arbitrary sites, use **Synthesize
 custom site**, enter planetocentric latitude / east longitude / elevation, and
 review its explicit illustrative-terrain status before interpreting results.
+
+### Regional sampled inspection (v1.13 work in progress)
+
+An optional native-DEM regional inspection computes great-circle destinations
+and observer-tangent spherical elevations. It reports separate local and
+regional sampled maxima, sample counts and source resolution. NoData is missing,
+not flat. It is not integrated into mission visibility and does not establish
+continuous coverage, vertical/horizon uncertainty or a confidence interval.
+See [multiscale terrain](architecture/multiscale-terrain.md) for the equations,
+bounds and known limitations.

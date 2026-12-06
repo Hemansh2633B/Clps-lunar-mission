@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -550,14 +552,14 @@ func writeErrGeoTiff(t *testing.T, radiusM, scaleM float64, data []float64, scal
 }
 
 // demForErrValidation returns an opened DEM whose frame/radius match the
-// companion grid, so validation can certify.
+// companion grid, for legacy-check regression fixtures.
 func demForErrValidation(t *testing.T, radiusM float64) *terrain.DEM {
 	t.Helper()
 	d := inspectSynthetic(t, radiusM, 20)
 	return d
 }
 
-func TestValidateErrCompanionCertifiesMatchingCompanion(t *testing.T) {
+func TestValidateErrCompanionDoesNotCertifyUnverifiedSemantics(t *testing.T) {
 	// Companion grid: constant raw samples -> scaled error values.
 	data := make([]float64, 32*32)
 	for i := range data {
@@ -571,8 +573,8 @@ func TestValidateErrCompanionCertifiesMatchingCompanion(t *testing.T) {
 	o := Options{Product: Product{ErrURL: srv.URL + "/ERR.tif"}, AllowLoopback: true}
 
 	certified, note := validateErrCompanion(context.Background(), o, d, srv.URL+"/ERR.tif")
-	if !certified {
-		t.Fatalf("expected certified companion, got %q", note)
+	if certified {
+		t.Fatalf("unverified companion must not be certified: %q", note)
 	}
 	if !strings.Contains(note, "certified") {
 		t.Fatalf("note should mention certification: %q", note)
@@ -650,6 +652,29 @@ func TestReadErrWindowReturnsMaxScaledError(t *testing.T) {
 	}
 }
 
+// Fixtures prove invalid companion samples cannot become a zero-error summary.
+func TestReadErrWindowRejectsMissingAndNegativeValues(t *testing.T) {
+	for _, value := range []float64{-9999, -2, math.NaN()} {
+		t.Run(fmt.Sprint(value), func(t *testing.T) {
+			data := make([]float64, 32*32)
+			data[0] = value
+			crs := lunarcrs.Sphere(lunarcrs.PolarStereographic, 1_737_400, -90, 0, -90)
+			var buf bytes.Buffer
+			if err := geotiff.Write(&buf, geotiff.WriteOptions{
+				Width: 32, Height: 32, BitsPerSample: 32, SampleFormat: geotiff.SampleFloat,
+				Data: data, Geotransform: [6]float64{-304000, 20, 0, 304000, 0, -20},
+				GeoKeys: crs.GeoKeys(), HasNoData: true, NoData: -9999,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			srv := newErrRangeServer(t, writeTempFile(t, "ERR.tif", buf.Bytes()))
+			if _, err := readErrWindow(demForErrValidation(t, 1_737_400), &Plan{Window: [4]int{0, 0, 4, 4}}, srv.URL+"/ERR.tif"); err == nil {
+				t.Fatal("invalid companion sample accepted")
+			}
+		})
+	}
+}
+
 // writeTempFile writes data to a temp file and returns its path.
 func writeTempFile(t *testing.T, name string, data []byte) string {
 	t.Helper()
@@ -660,9 +685,8 @@ func writeTempFile(t *testing.T, name string, data []byte) string {
 	return path
 }
 
-func TestExtractPropagatesCertifiedUncertainty(t *testing.T) {
-	// Build a remote DEM whose ERR companion certifies, then run Extract and
-	// confirm vertical_uncertainty_m reaches subset config/provenance.
+func TestExtractDoesNotPropagateUnverifiedUncertainty(t *testing.T) {
+	// An apparently matching fixture must not produce a certified uncertainty.
 	// roughDEM is a properly georeferenced south-polar raster where (-89.5, 45)
 	// is a valid landing point (used by the golden downloader tests).
 	mainSrv := newRangeServer(t, roughDEM)
@@ -705,8 +729,8 @@ func TestExtractPropagatesCertifiedUncertainty(t *testing.T) {
 	}
 	defer d.Close()
 
-	if d.Info.Provenance["err_certified"] != true {
-		t.Fatalf("companion not certified during OpenRemote: %v", d.Info.Provenance)
+	if d.Info.Provenance["err_certified"] != false {
+		t.Fatalf("companion unexpectedly certified during OpenRemote: %v", d.Info.Provenance)
 	}
 
 	plan, err := PlanSubset(d, -89.5, 45.0, 2.0)
@@ -724,13 +748,31 @@ func TestExtractPropagatesCertifiedUncertainty(t *testing.T) {
 		t.Fatalf("Extract: %v", err)
 	}
 	prov := sub.Config["subset_provenance"].(map[string]any)
-	if prov["vertical_uncertainty_m"] != 2.5 {
-		t.Fatalf("vertical_uncertainty_m not propagated: %v", prov)
+	if _, ok := prov["vertical_uncertainty_m"]; ok {
+		t.Fatalf("unverified uncertainty propagated: %v", prov)
 	}
-	if prov["vertical_uncertainty_certified"] != true {
-		t.Fatalf("vertical_uncertainty_certified not propagated: %v", prov)
+	if _, ok := sub.Config["vertical_uncertainty_certified"]; ok {
+		t.Fatalf("unverified uncertainty certified in config: %v", sub.Config)
 	}
-	if sub.Config["vertical_uncertainty_m"] != 2.5 || sub.Config["vertical_uncertainty_certified"] != true {
-		t.Fatalf("vertical uncertainty not in config: %v", sub.Config)
+}
+
+func TestLegacyUncertaintyCertificationIsNotTrusted(t *testing.T) {
+	f, err := geotiff.Open(bytes.NewReader(syntheticLolaGeoTiff(t, 1_737_400, 20)), -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := lolaAssumptions()
+	opts["vertical_uncertainty_m"] = 2.5
+	opts["vertical_uncertainty_certified"] = true
+	d, err := terrain.Inspect(f, opts, "legacy.tif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if d.Info.VerticalUncertaintyCertified {
+		t.Fatal("legacy certification was accepted")
+	}
+	if d.Info.VerticalUncertaintyM != 2.5 {
+		t.Fatal("legacy reported value was not preserved")
 	}
 }

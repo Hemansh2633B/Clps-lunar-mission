@@ -397,3 +397,16 @@ running it. There is no CLA.
 Application code: MIT. Bundled LROC imagery is credited to NASA/GSFC/ASU and
 used for scientific/educational visualization; asset provenance is recorded in
 [public/assets/PROVENANCE.md](public/assets/PROVENANCE.md).
+
+> **Terrain uncertainty audit (2026-12-06):** The existing companion-grid
+> `certified` label does not establish a statistical confidence interval or a
+> hard error bound. Grid alignment, NoData handling and provider error semantics
+> need further independent validation. Visibility remains nominal and local;
+> see [the audit](docs/implementation-history/v1.13-baseline-audit.md).
+
+> **Regional inspection (work in progress):** Terrain Lab can sample a
+> configured regional DEM along bounded geodesic rays and compare the sampled
+> maxima with the local mask. Missing samples remain missing. This is not a
+> complete regional visibility model and does not change mission results; no
+> regional source is bundled or newly verified. See
+> [multiscale terrain](docs/architecture/multiscale-terrain.md).

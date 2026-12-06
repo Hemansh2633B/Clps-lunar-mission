@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"mime"
 	"net"
 	"net/http"
@@ -169,17 +170,18 @@ type route struct {
 }
 
 var routes = map[string]route{
-	"/api/health":                 {method: "GET", handler: (*server).health, cache: "no-store"},
-	"/api/examples":               {method: "GET", handler: (*server).examples, cache: "public, max-age=300"},
-	"/api/config":                 {method: "GET", handler: (*server).config, cache: "no-store"},
-	"/api/terrain":                {method: "POST", handler: (*server).terrain, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
-	"/api/horizon":                {method: "POST", handler: (*server).horizon, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
-	"/api/sources":                {method: "GET", handler: (*server).sources, cache: "public, max-age=300"},
-	"/api/datasets":               {method: "GET", handler: (*server).datasets, cache: "no-store"},
-	"/api/terrain/metadata":       {method: "GET", handler: (*server).metadata, limit: 120, cache: "no-store"},
-	"/api/terrain/acquire":        {method: "POST", handler: (*server).acquire, limit: 12, heavy: true, timeout: 55 * time.Second, cache: "no-store"},
-	"/api/terrain/acquire/events": {method: "GET", streamHandler: (*server).acquireEvents, limit: 30, stream: true, cache: "no-store"},
-	"/api/ephemeris/verify":       {method: "POST", handler: (*server).verify, limit: 20, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/health":                   {method: "GET", handler: (*server).health, cache: "no-store"},
+	"/api/examples":                 {method: "GET", handler: (*server).examples, cache: "public, max-age=300"},
+	"/api/config":                   {method: "GET", handler: (*server).config, cache: "no-store"},
+	"/api/terrain":                  {method: "POST", handler: (*server).terrain, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/horizon":                  {method: "POST", handler: (*server).horizon, limit: 90, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/terrain/regional-horizon": {method: "POST", handler: (*server).regionalHorizon, limit: 20, heavy: true, timeout: 50 * time.Second, cache: "no-store"},
+	"/api/sources":                  {method: "GET", handler: (*server).sources, cache: "public, max-age=300"},
+	"/api/datasets":                 {method: "GET", handler: (*server).datasets, cache: "no-store"},
+	"/api/terrain/metadata":         {method: "GET", handler: (*server).metadata, limit: 120, cache: "no-store"},
+	"/api/terrain/acquire":          {method: "POST", handler: (*server).acquire, limit: 12, heavy: true, timeout: 55 * time.Second, cache: "no-store"},
+	"/api/terrain/acquire/events":   {method: "GET", streamHandler: (*server).acquireEvents, limit: 30, stream: true, cache: "no-store"},
+	"/api/ephemeris/verify":         {method: "POST", handler: (*server).verify, limit: 20, timeout: 50 * time.Second, cache: "no-store"},
 }
 
 func (s *server) writeJSON(w http.ResponseWriter, status int, body any) {
@@ -448,6 +450,47 @@ func (s *server) horizon(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return terrain.ExtractHorizon(s.opener(body), body)
+}
+
+// regionalHorizon reads only an already configured or acquired DEM. No URLs are
+// accepted from clients. Sampling is bounded and remains nominal/indeterminate.
+func (s *server) regionalHorizon(r *http.Request) (any, error) {
+	body, err := readObject(r, "Send a regional horizon request with observer, datum and bounded sampling parameters.")
+	if err != nil {
+		return nil, err
+	}
+	num := func(key string) (float64, error) {
+		v, ok := body[key].(float64)
+		if !ok {
+			return 0, terrain.Errorf("%s must be a number.", key)
+		}
+		return v, nil
+	}
+	keys := []string{"latitude", "longitude", "observer_elevation_m", "eye_height_m", "datum_radius_m", "observer_lunar_radius_m", "start_m", "end_m", "step_m", "azimuth_step_deg"}
+	values := make([]float64, len(keys))
+	for i, key := range keys {
+		values[i], err = num(key)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if values[9] != math.Trunc(values[9]) || values[9] < 1 || values[9] > 30 {
+		return nil, terrain.Errorf("azimuth_step_deg must be an integer between 1 and 30.")
+	}
+	frame, ok := body["observer_frame"].(string)
+	if !ok {
+		return nil, terrain.Errorf("observer_frame must be a string.")
+	}
+	d, err := s.opener(body)()
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	return terrain.RegionalHorizonFromDEM(r.Context(), d, terrain.RegionalRequest{
+		Latitude: values[0], Longitude: values[1], ObserverElevationM: values[2], EyeHeightM: values[3],
+		DatumRadiusM: values[4], ObserverLunarRadiusM: values[5], StartM: values[6], EndM: values[7], StepM: values[8],
+		AzimuthStepDeg: int(values[9]), ObserverFrame: frame,
+	})
 }
 
 // ---------------------------------------------------------------- datasets

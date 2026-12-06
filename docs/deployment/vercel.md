@@ -219,3 +219,12 @@ What was verified locally (v1.12.0 evidence, unchanged):
 | The built function starts and answers through the generated routes | `scripts/vercel-check.mjs --built`: health, config, terrain, horizon, sources, metadata, JSON 404, verify, via a local Lambda-runtime emulator |
 | The function reports itself correctly | `deployment: "vercel"`, storage `local` / `persistent: false`, with the `VERCEL` variable deliberately absent |
 | The console works under the production CSP, and without an API | data-feature browser suite, static-only section |
+
+### Regional horizon inspection
+
+The additive regional-horizon route uses the same Go function, configured
+GeoTIFF and storage as existing terrain routes. It is bounded to 100,000
+samples and the existing 50-second heavy-request timeout; performance against
+real regional datasets has not been measured. No regional dataset is bundled,
+and acquisition remains capped at the local 20 km radius. Blob persistence
+still requires an operator-configured store and separate real-service testing.

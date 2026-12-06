@@ -17,8 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"chandra/backend/geotiff"
 	"chandra/backend/horizons"
 	"chandra/backend/lola"
+	"chandra/backend/lunarcrs"
 	"chandra/backend/store"
 	"chandra/backend/terrain"
 )
@@ -774,5 +776,45 @@ func TestFromEnvRejectsUnsafeOverrides(t *testing.T) {
 	o, _ = FromEnv(env(map[string]string{"BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_test"}), t.TempDir())
 	if o.Store.Kind() != "vercel-blob" || !o.Store.Persistent() {
 		t.Fatalf("blob token did not select the blob store: %s", o.Store.Kind())
+	}
+}
+
+// Synthetic mathematical fixture: exercises the HTTP boundary, not NASA data.
+func TestRegionalHorizonHTTP(t *testing.T) {
+	var raster bytes.Buffer
+	crs := lunarcrs.Sphere(lunarcrs.PolarStereographic, 1737400, -90, 0, -90)
+	if err := geotiff.Write(&raster, geotiff.WriteOptions{Width: 128, Height: 128, BitsPerSample: 32, SampleFormat: geotiff.SampleFloat, Data: make([]float64, 128*128), Geotransform: [6]float64{-64000, 1000, 0, 64000, 0, -1000}, GeoKeys: crs.GeoKeys()}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mathematical-fixture.tif")
+	if err := os.WriteFile(path, raster.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	options := fixtureOptions()
+	options["lunar_reference_frame"] = "MOON_ME DE421"
+	settings := &terrain.Settings{DEMPath: path, Options: options}
+	h := New(Options{Settings: settings, Logger: quiet()})
+	body := map[string]any{"latitude": -90.0, "longitude": 45.0, "observer_elevation_m": 0.0, "eye_height_m": 2.0, "observer_frame": "MOON_ME DE421", "datum_radius_m": 1737400.0, "observer_lunar_radius_m": 1737400.0, "start_m": 1000.0, "end_m": 3000.0, "step_m": 1000.0, "azimuth_step_deg": 30.0}
+	rec, got := call(h, "POST", "/api/terrain/regional-horizon", body, "")
+	if rec.Code != 200 {
+		t.Fatalf("regional endpoint %d: %s", rec.Code, rec.Body.String())
+	}
+	rays, ok := got["rays"].([]any)
+	if !ok || len(rays) != 12 {
+		t.Fatalf("rays: %v", got)
+	}
+	if got["coverage_note"] == nil || got["source"] == nil {
+		t.Fatalf("missing provenance/disclosure: %v", got)
+	}
+	body["observer_frame"] = "UNKNOWN"
+	rec, _ = call(h, "POST", "/api/terrain/regional-horizon", body, "")
+	if rec.Code != 400 {
+		t.Fatalf("unknown frame returned %d: %s", rec.Code, rec.Body.String())
+	}
+	body["observer_frame"] = "MOON_ME DE421"
+	body["step_m"] = true
+	rec, _ = call(h, "POST", "/api/terrain/regional-horizon", body, "")
+	if rec.Code != 400 {
+		t.Fatalf("invalid step returned %d", rec.Code)
 	}
 }

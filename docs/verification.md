@@ -1037,3 +1037,14 @@ Browser evidence: `screenshots/09-real-dem-lab.png`, `screenshots/10-real-dem-mi
   verified locally, but the workflow itself has **not** been executed on a GitHub Actions runner
   here. The optional `spice-validation` job's kernel fetch depends on the GitHub mirror remaining
   available; if it fails, that job fails loudly rather than reporting a skipped test as passed.
+
+### v1.13 regional inspection verification (synthetic)
+
+`backend/terrain/regional_test.go` uses mathematical polar GeoTIFF fixtures to
+exercise a flat sphere, ridges beyond 20 km, NoData, footprint, unknown frame,
+datum rejection, cancellation and workload bounds. `npm run test:parity` compares
+Go and TypeScript great-circle positions and tangent angles at polar and
+non-polar points. `npm run test:regional-browser` exercises the local Go/Vite
+stack with `npm run fixture:regional`; that fixture is synthetic and must not be
+represented as a measured lunar observation. These tests do not verify NASA
+metadata, full-area coverage, regional visibility, or production deployment.

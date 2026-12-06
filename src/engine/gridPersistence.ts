@@ -20,6 +20,7 @@
  */
 import type { GeocentricState } from './ephemeris';
 import { GRID_NODE_LIMIT, GRID_STEP_MS } from './ephemerisGrid';
+import { ANALYTICAL_PROVIDER } from './ephemerisProvider';
 
 const KEY = 'chandra.ephemeris-grid.v1';
 const SCHEMA = 1;
@@ -33,6 +34,8 @@ export const PERSIST_NODE_LIMIT = 960;
 
 export interface StoredGrid {
   schema: number;
+  /** Absent on older v1 snapshots, which were analytical-only. */
+  providerIdentity?: string;
   stepMs: number;
   nodes: [number, GeocentricState][];
   writtenAt: number;
@@ -78,7 +81,7 @@ export function persistGrid(nodes: [number, GeocentricState][], nowMs = Date.now
   if (!s) return { status: 'skipped', nodes: 0, reason: 'localStorage is unavailable in this browser' };
   const kept = validNodes(nodes);
   if (kept.length === 0) return { status: 'skipped', nodes: 0, reason: 'no valid grid nodes to store' };
-  const payload: StoredGrid = { schema: SCHEMA, stepMs: GRID_STEP_MS, nodes: kept, writtenAt: nowMs };
+  const payload: StoredGrid = { schema: SCHEMA, providerIdentity: ANALYTICAL_PROVIDER.cacheIdentity, stepMs: GRID_STEP_MS, nodes: kept, writtenAt: nowMs };
   try {
     s.setItem(KEY, JSON.stringify(payload));
     return { status: 'written', nodes: kept.length };
@@ -102,6 +105,7 @@ export function restoreGrid(nowMs = Date.now()): RestoreOutcome {
     return { status: 'rejected', reason: 'stored grid is not valid JSON' };
   }
   if (parsed.schema !== SCHEMA) return { status: 'rejected', reason: `stored grid schema ${parsed.schema} ≠ ${SCHEMA}` };
+  if (parsed.providerIdentity !== undefined && parsed.providerIdentity !== ANALYTICAL_PROVIDER.cacheIdentity) return { status: 'rejected', reason: 'stored grid ephemeris provider identity differs' };
   if (parsed.stepMs !== GRID_STEP_MS) return { status: 'rejected', reason: `stored grid step ${parsed.stepMs} ≠ ${GRID_STEP_MS}` };
   if (!Array.isArray(parsed.nodes) || parsed.nodes.length === 0) return { status: 'rejected', reason: 'stored grid has no nodes' };
 

@@ -321,3 +321,14 @@ a lazy workspace at `/workspace`, soft first-run site picker and progressive
 scientific-details disclosure are specified in
 [../product-design.md](../product-design.md). That document is a design
 deliverable, not a claim of shipped routes.
+
+### Regional inspection / ephemeris boundary (work in progress)
+
+The existing Go API now includes a bounded regional sampled-ray inspection of
+an already configured DEM. Terrain Lab displays local and regional samples with
+separate provenance, never as a verified combined mission horizon. The new
+analytical provider interface identifies the current astronomy-engine model;
+unknown or DE441 requests fail explicitly. No kernel-backed provider is
+integrated, and the persisted analytical grid rejects a different provider
+identity while reading legacy analytical snapshots. See
+[multiscale terrain](multiscale-terrain.md).
