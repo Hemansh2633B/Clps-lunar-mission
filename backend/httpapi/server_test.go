@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,8 +16,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"chandra/backend/curated"
 	"chandra/backend/geotiff"
 	"chandra/backend/horizons"
 	"chandra/backend/lola"
@@ -816,5 +819,31 @@ func TestRegionalHorizonHTTP(t *testing.T) {
 	rec, _ = call(h, "POST", "/api/terrain/regional-horizon", body, "")
 	if rec.Code != 400 {
 		t.Fatalf("invalid step returned %d", rec.Code)
+	}
+}
+
+func TestCuratedDatasetIsReadOnlyAndListed(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(golden, "dem", "extract_rough_spstere_20m.tif"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	manifest := fmt.Sprintf(`{"version":1,"datasets":[{"id":"curated-math","file":"curated-math.geotiff","sha256":"%x","options":{"vertical_unit":"m","value_kind":"elevation","elevation_reference":"synthetic fixture","elevation_reference_radius_m":1737400,"lunar_reference_frame":"Synthetic test frame"}}]}`, sum)
+	c, err := curated.Load(fstest.MapFS{"data/manifest.json": {Data: []byte(manifest)}, "data/curated-math.geotiff": {Data: data}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{Curated: c, Logger: quiet()})
+	rec, body := call(h, "GET", "/api/datasets", nil, "")
+	if rec.Code != 200 {
+		t.Fatalf("datasets: %d %v", rec.Code, body)
+	}
+	entries := body["datasets"].([]any)
+	if len(entries) != 2 || entries[1].(map[string]any)["kind"] != "curated" || entries[1].(map[string]any)["ready"] != true {
+		t.Fatalf("curated listing: %v", entries)
+	}
+	rec, body = call(h, "GET", "/api/terrain/metadata?dataset_id=curated-math", nil, "")
+	if rec.Code != 200 {
+		t.Fatalf("curated metadata: %d %v", rec.Code, body)
 	}
 }

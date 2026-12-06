@@ -51,7 +51,7 @@ export interface FrameClassificationInfo {
 
 export interface DatasetEntry {
   id: string;
-  kind: 'configured' | 'acquired';
+  kind: 'configured' | 'acquired' | 'curated';
   ready: boolean;
   source: TerrainSource | null;
   error: string | null;
@@ -71,6 +71,7 @@ export interface AcquisitionProduct {
 
 export interface DatasetsResponse {
   datasets: DatasetEntry[];
+  curated_error?: string | null;
   storage: StorageInfo;
   acquisition: { enabled: boolean; products: AcquisitionProduct[]; max_subset_pixels: number };
 }

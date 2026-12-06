@@ -184,7 +184,7 @@ func Inspect(f *geotiff.File, options map[string]any, name string) (*DEM, error)
 		VerticalUncertaintyCertified: verticalUncertaintyCertified,
 	}
 	prov := map[string]any{}
-	for _, key := range []string{"subset_provenance", "source_url", "product_page", "product_id", "product_version", "source_checksum", "provider", "coverage_note", "nominal_resolution_m"} {
+	for _, key := range []string{"subset_provenance", "source_url", "product_page", "product_id", "product_version", "source_checksum", "provider", "coverage_note", "nominal_resolution_m", "curated_sha256", "curation_note"} {
 		if v, ok := options[key]; ok && v != nil {
 			prov[key] = v
 		}

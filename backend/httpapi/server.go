@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"chandra/backend/catalog"
+	"chandra/backend/curated"
 	"chandra/backend/frames"
 	"chandra/backend/horizons"
 	"chandra/backend/lola"
@@ -44,6 +45,7 @@ const APIVersion = "1.1"
 type Options struct {
 	Settings        *terrain.Settings
 	Store           store.Store
+	Curated         *curated.Catalog
 	Horizons        *horizons.Client
 	HorizonsEnabled bool
 	AcquireEnabled  bool
@@ -73,6 +75,7 @@ var examples = []map[string]any{
 
 type server struct {
 	o              Options
+	curatedError   error
 	sem            chan struct{}
 	mu             sync.Mutex
 	windows        map[string]*rateWindow
@@ -154,7 +157,11 @@ func New(o Options) http.Handler {
 	if o.Deployment == "" {
 		o.Deployment = "local"
 	}
-	return &server{o: o, sem: make(chan struct{}, 4), windows: map[string]*rateWindow{},
+	var curatedError error
+	if o.Curated == nil {
+		o.Curated, curatedError = curated.Embedded()
+	}
+	return &server{o: o, curatedError: curatedError, sem: make(chan struct{}, 4), windows: map[string]*rateWindow{},
 		acquisitions: map[string]*acquisitionState{}}
 }
 
@@ -504,6 +511,19 @@ func (s *server) openDataset(id string) (*terrain.DEM, error) {
 	if !datasetID.MatchString(id) || strings.Contains(id, "..") {
 		return nil, terrain.Errorf("Unknown dataset. List available datasets with GET /api/datasets.")
 	}
+	if strings.HasPrefix(id, "curated-") {
+		if s.curatedError != nil || s.o.Curated == nil {
+			return nil, terrain.Errorf("Curated dataset catalogue is invalid.")
+		}
+		tiff, options, err := s.o.Curated.Get(id)
+		if errors.Is(err, curated.ErrNotFound) {
+			return nil, terrain.Errorf("Unknown curated dataset.")
+		}
+		if err != nil {
+			return nil, terrain.Errorf("Curated dataset failed integrity validation.")
+		}
+		return terrain.OpenReader(bytes.NewReader(tiff), int64(len(tiff)), id+".tif", options, id)
+	}
 	ctx := context.Background()
 	rawConfig, err := s.o.Store.Get(ctx, "datasets/"+id+".json")
 	if errors.Is(err, store.ErrNotFound) {
@@ -549,6 +569,11 @@ func (s *server) describe(id, kind string) datasetEntry {
 
 func (s *server) datasets(r *http.Request) (any, error) {
 	list := []datasetEntry{s.describe("configured", "configured")}
+	if s.o.Curated != nil {
+		for _, id := range s.o.Curated.IDs() {
+			list = append(list, s.describe(id, "curated"))
+		}
+	}
 	keys, err := s.o.Store.List(r.Context(), "datasets/")
 	if err != nil {
 		s.o.Logger.Printf("dataset listing failed: %v", err)
@@ -567,7 +592,11 @@ func (s *server) datasets(r *http.Request) (any, error) {
 		})
 	}
 	sort.Slice(products, func(i, j int) bool { return products[i]["id"] < products[j]["id"] })
-	return map[string]any{"datasets": list,
+	var curatedError any
+	if s.curatedError != nil {
+		curatedError = "Curated dataset catalogue failed integrity validation."
+	}
+	return map[string]any{"datasets": list, "curated_error": curatedError,
 		"storage":     map[string]any{"kind": s.o.Store.Kind(), "persistent": s.o.Store.Persistent()},
 		"acquisition": map[string]any{"enabled": s.o.AcquireEnabled, "products": products, "max_subset_pixels": terrain.MaxSubsetPixels}}, nil
 }

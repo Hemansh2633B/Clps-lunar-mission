@@ -176,3 +176,7 @@ azimuth step 1–30 degrees dividing 360, at most 100,000 samples. Coverage and
 uncertainty between samples remain unknown; the result is not a complete
 horizon and is not applied to mission analysis. This route is additive; existing
 contracts are unchanged.
+
+### Repository-curated datasets
+
+`GET /api/datasets` can include `kind: "curated"` entries embedded from the reviewed repository manifest. The optional `curated_error` reports an invalid catalogue; affected entries are not exposed. Each raster is size-limited and checked against its committed SHA-256. This confirms byte integrity, not scientific correctness. Curated files are read-only and independent of the reported mutable `storage`; runtime acquisitions are not written to GitHub. The manifest is initially empty. See `backend/curated/README.md`.
