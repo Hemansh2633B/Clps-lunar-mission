@@ -30,13 +30,14 @@ or a run ID behind it; the executing evidence lives in
 | 13 | `511aa91` | evidence for #12; criteria 22 and 23 → YES. |
 | 14 | `25f6d2f` | browser-suite hit-test repair (CI was red at the Terrain pin step). |
 
-Branch head `8d26ed3`; 46 files changed, +2,524 / −108 against `1d9fddb`.
+Branch head `777954f`; 46 files changed, +2,524 / −108 against `1d9fddb`.
 
 ## 2. Pull request
 
-- **PR #18** — open, `MERGEABLE`, head `8d26ed3`, all five checks green
-  (run `47612466707`: quality, smoke, vercel-build, Browser E2E, SPICE validation;
-  run `47611766710` was green on the preceding code commit `25f6d2f`).
+- **PR #18** — open, `MERGEABLE`, head `777954f`, all five checks green
+  (run `47613427665`: quality, smoke, vercel-build, Browser E2E, SPICE validation).
+  Runs `47612466707` (`8d26ed3`) and `47611766710` (`25f6d2f`) were green too, so
+  the last three commits are each verified on their own.
 - **Not merged.** Merging was left to the owner; the session was never authorised
   to merge. Production therefore still serves `main` `5c521ee`.
 
@@ -177,7 +178,7 @@ all remain, and their browser suites are green.
 - Go: `go test ./backend/...` — 9 packages ok; `gofmt -l backend/` empty.
 - Typecheck, production build, `ci:check`: clean.
 - Browser E2E: full suite passes locally against a live dev+API server.
-- CI: run `47612466707` — all five jobs green on `8d26ed3`.
+- CI: run `47613427665` — all five jobs green on `777954f`.
 - Criteria: **27 YES / 3 PARTIAL / 1 NO-by-decision** across 31 criteria
   (audit table, commit `09ed496`).
 - Deployment: PR preview `dpl_ER6ya44VkpwNQsKBftHMbeyqtgpR` is `READY` for
