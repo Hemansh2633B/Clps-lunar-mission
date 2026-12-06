@@ -747,7 +747,26 @@ func TestExtractDoesNotPropagateUnverifiedUncertainty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
+	// Even forged legacy metadata or caller-supplied transfer data cannot turn
+	// this unvalidated companion into a certified bound.
+	d.Info.Provenance["err_certified"] = true
+	assumptions := lolaAssumptions()
+	assumptions["vertical_uncertainty_m"] = 3.0
+	assumptions["vertical_uncertainty_certified"] = true
+	sub, err = Extract(d, plan, Product{ID: "test-err", URL: mainSrv.URL + "/data/LDEM_TEST.TIF", ErrURL: errSrv.URL + "/ERR.tif", Assumptions: assumptions}, fixed, map[string]any{"err_certified": true, "vertical_uncertainty_m": 5.0, "vertical_uncertainty_certified": true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	prov := sub.Config["subset_provenance"].(map[string]any)
+	if prov["err_certified"] != false {
+		t.Fatalf("legacy certification accepted: %v", prov)
+	}
+	if _, ok := sub.Config["vertical_uncertainty_m"]; ok {
+		t.Fatalf("unverified bound in config: %v", sub.Config)
+	}
+	if _, ok := prov["vertical_uncertainty_certified"]; ok {
+		t.Fatalf("unverified certification in provenance: %v", prov)
+	}
 	if _, ok := prov["vertical_uncertainty_m"]; ok {
 		t.Fatalf("unverified uncertainty propagated: %v", prov)
 	}
