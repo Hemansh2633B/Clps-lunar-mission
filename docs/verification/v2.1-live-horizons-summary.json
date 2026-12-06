@@ -1,0 +1,263 @@
+{
+  "run_url": "https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47692882425",
+  "head_sha": "187d0345201b653f1a9006e7a6b8590b01ee1da0",
+  "note": "Live JPL Horizons comparisons of analytical engine; not a DE441 runtime provider or regional terrain validation. Values transcribed from GitHub Actions check-run annotations.",
+  "results": [
+    {
+      "site": "connecting-ridge",
+      "epoch": "2026-12-01T00:00:00Z",
+      "checkedUtc": "2026-12-06T19:41:24.549Z",
+      "status": "AGREE",
+      "comparisons": [
+        {
+          "target": "sun",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "9de2e84cc081fa30cb9ad964d06fdbaee2ef0915a0bf283bddef1a9f9f4ba953",
+          "retrievedUtc": "2026-12-06T19:41:24Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.008463742969650936,
+          "maxAbsElevationDeg": 0.0004228894510289738,
+          "maxAbsRangeKm": 184.7523042857647
+        },
+        {
+          "target": "earth",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "0dd2a3c6dedb1dc9e9bd29e8f1372a8ef6a1ce9890731a816e7ddf2a8c521d5b",
+          "retrievedUtc": "2026-12-06T19:41:25Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.002282558108598435,
+          "maxAbsElevationDeg": 0.0014579155263656496,
+          "maxAbsRangeKm": 45.76940268377075
+        }
+      ]
+    },
+    {
+      "site": "connecting-ridge",
+      "epoch": "2027-07-15T00:00:00Z",
+      "checkedUtc": "2026-12-06T19:41:25.918Z",
+      "status": "AGREE",
+      "comparisons": [
+        {
+          "target": "sun",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "8d8307543dae7d170ce07a1d6bd2b5a824ba56b52dd02df49e1d4d83da59431b",
+          "retrievedUtc": "2026-12-06T19:41:25Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.005312476323762014,
+          "maxAbsElevationDeg": 0.00028831996284650607,
+          "maxAbsRangeKm": 383.80898982286453
+        },
+        {
+          "target": "earth",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "3b3fbb2f63fef9a27ee8a6e7c6819c3562f2a241a474c6844a6fbd08b978ab98",
+          "retrievedUtc": "2026-12-06T19:41:26Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.0014285360376111076,
+          "maxAbsElevationDeg": 4.9188720987913825e-05,
+          "maxAbsRangeKm": 12.569151807052549
+        }
+      ]
+    },
+    {
+      "site": "haworth-rim",
+      "epoch": "2026-12-01T00:00:00Z",
+      "checkedUtc": "2026-12-06T19:41:19.082Z",
+      "status": "AGREE",
+      "comparisons": [
+        {
+          "target": "sun",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "034af06e1dbb227b5d9a44c7731602fd89c1e14d72fbf16f4f523ebde1aab738",
+          "retrievedUtc": "2026-12-06T19:41:19Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.008463761815579856,
+          "maxAbsElevationDeg": 0.0009255763654880678,
+          "maxAbsRangeKm": 184.7825559079647
+        },
+        {
+          "target": "earth",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "5e11e806da439bbd6b58fafa69f7a248d0d6b1f68abe67ff0250af17849d750c",
+          "retrievedUtc": "2026-12-06T19:41:19Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.0022831588990599094,
+          "maxAbsElevationDeg": 0.00146875522097889,
+          "maxAbsRangeKm": 45.75920009013498
+        }
+      ]
+    },
+    {
+      "site": "haworth-rim",
+      "epoch": "2027-07-15T00:00:00Z",
+      "checkedUtc": "2026-12-06T19:41:20.447Z",
+      "status": "AGREE",
+      "comparisons": [
+        {
+          "target": "sun",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "52b272995d4d5996871c50a0a1092dd5a4c0f9c2caab6cfc0180e67820d25771",
+          "retrievedUtc": "2026-12-06T19:41:20Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.005312548416168524,
+          "maxAbsElevationDeg": 6.411390225036229e-05,
+          "maxAbsRangeKm": 383.81722432374954
+        },
+        {
+          "target": "earth",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "1fd7cbc6e61b364f7a6369f6b507434123f66e04db4e13a37493098088fe1018",
+          "retrievedUtc": "2026-12-06T19:41:21Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.001428800219717203,
+          "maxAbsElevationDeg": 4.3352446647215714e-05,
+          "maxAbsRangeKm": 12.562095696630422
+        }
+      ]
+    },
+    {
+      "site": "malapert-massif",
+      "epoch": "2026-12-01T00:00:00Z",
+      "checkedUtc": "2026-12-06T19:41:21.824Z",
+      "status": "AGREE",
+      "comparisons": [
+        {
+          "target": "sun",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "b0151c9f1613470210daff253314a40881c6b6a66f4617a3ff5a42bbb301985f",
+          "retrievedUtc": "2026-12-06T19:41:21Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.008464110469364669,
+          "maxAbsElevationDeg": 0.0010601233341234195,
+          "maxAbsRangeKm": 184.78158712387085
+        },
+        {
+          "target": "earth",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "bc0cff391dda4fc69faf37c32ba08cd2c67d8bf8039b368bb21338a1a347ff9f",
+          "retrievedUtc": "2026-12-06T19:41:22Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.0022834907459226396,
+          "maxAbsElevationDeg": 0.001463752712826727,
+          "maxAbsRangeKm": 45.756300710258074
+        }
+      ]
+    },
+    {
+      "site": "malapert-massif",
+      "epoch": "2027-07-15T00:00:00Z",
+      "checkedUtc": "2026-12-06T19:41:23.184Z",
+      "status": "AGREE",
+      "comparisons": [
+        {
+          "target": "sun",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "c2530ec6a8e6abafa4c9f28771cf1829bf80c434d1a95139faa27db64bb13eb0",
+          "retrievedUtc": "2026-12-06T19:41:23Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.00531292406479806,
+          "maxAbsElevationDeg": 2.1468163461157985e-05,
+          "maxAbsRangeKm": 383.8222813308239
+        },
+        {
+          "target": "earth",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "6a75beb9ee1586c436d5bf928cec70d68198f0d1667fb429d02d2934ce91f84b",
+          "retrievedUtc": "2026-12-06T19:41:23Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.0014284854128977732,
+          "maxAbsElevationDeg": 4.790520084196892e-05,
+          "maxAbsRangeKm": 12.56061025580857
+        }
+      ]
+    },
+    {
+      "site": "shackleton-rim",
+      "epoch": "2026-12-01T00:00:00Z",
+      "checkedUtc": "2026-12-06T19:41:16.847Z",
+      "status": "AGREE",
+      "comparisons": [
+        {
+          "target": "sun",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "20a6b364ef92a5807604fe8688d3d2f766e76e3239934a12d3c198dc8ed72c15",
+          "retrievedUtc": "2026-12-06T19:41:16Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.008463633101318369,
+          "maxAbsElevationDeg": 0.000494695510146137,
+          "maxAbsRangeKm": 184.7582959830761
+        },
+        {
+          "target": "earth",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "07c76393b1ecd37eb157497cea009ce1f84e8fc608171a3efd3a4a06d4b562ab",
+          "retrievedUtc": "2026-12-06T19:41:17Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.0022826600853055137,
+          "maxAbsElevationDeg": 0.001449563541186638,
+          "maxAbsRangeKm": 45.76757359772455
+        }
+      ]
+    },
+    {
+      "site": "shackleton-rim",
+      "epoch": "2027-07-15T00:00:00Z",
+      "checkedUtc": "2026-12-06T19:41:17.744Z",
+      "status": "AGREE",
+      "comparisons": [
+        {
+          "target": "sun",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "59afc921c824ce8ac2e081801ce1f3d0767d32b4c5ba3ff1a2c6d1640ffdf56a",
+          "retrievedUtc": "2026-12-06T19:41:17Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.005312389493843356,
+          "maxAbsElevationDeg": 0.0002789458371561526,
+          "maxAbsRangeKm": 383.8093509674072
+        },
+        {
+          "target": "earth",
+          "source": "DE441",
+          "frame": "MEAN_ME (high precision)",
+          "sha256": "6b4c0bf4a9d15403b583be2f95a6dd57b69bc627fc5f3be491e3f1b48744c810",
+          "retrievedUtc": "2026-12-06T19:41:18Z",
+          "verdict": "agree",
+          "samples": 2,
+          "maxSeparationDeg": 0.0014286250998797767,
+          "maxAbsElevationDeg": 5.662321864274844e-05,
+          "maxAbsRangeKm": 12.568667451443616
+        }
+      ]
+    }
+  ]
+}

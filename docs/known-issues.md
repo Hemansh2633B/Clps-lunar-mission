@@ -404,5 +404,5 @@ provider, not DE441. Identity-less legacy analytical cache snapshots remain
 readable and the in-memory cache is time-keyed; any future provider must isolate
 both caches. Regional mission integration, validated uncertainty propagation,
 DE441 runtime, and battery/vehicle removal remain incomplete. Real-provider
-evidence predates the stabilization commit; see the
+checks on a stabilization commit do not validate regional terrain or ERR; see the
 [stabilization report](implementation-history/v2.1-stabilization-report.md).
