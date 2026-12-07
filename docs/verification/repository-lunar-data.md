@@ -1,6 +1,6 @@
 # Repository lunar data: provenance and use
 
-Main commit `6d16a44` contains the `chandra-data/` files introduced by PR #21. These bytes were already in GitHub; this branch did **not** download the originals and has not independently authenticated their checksums against the archive. Matching filenames and raster metadata are evidence of consistency, not proof of origin. Source SHA-256 values below identify the repository copies.
+Main commit `6d16a44` contains the `chandra-data/` files introduced by PR #21. These bytes were already in GitHub. In [Actions run 47778271225](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47778271225), complete files downloaded over HTTPS directly from the NASA PGDA product listing returned HTTP 200 and matched both repository surface-file SHA-256 values below. This comparison establishes identity with the files served by PGDA at that time, not scientific correctness or a chain of custody for the original GitHub upload. It does not verify other layers or NAC files.
 
 ## LOLA 5 m south-pole sites
 
@@ -23,7 +23,7 @@ Reproduce from the checked-out originals with `go run scripts/curate-local-lola.
 
 `chandra-data/lroc-nac` contains 180°/360° domain shapefiles, DBFs, archive ZIPs, associated metadata and an image, **not the underlying elevation models**. The [LROC product page](https://data.lroc.im-ldi.com/lroc/view_rdr/SHAPEFILE_NAC_DTMS) describes footprint polygons and error attributes. The supplied README cites Henriksen et al. (2017), “Extracting accurate and precise topography from LROC narrow angle camera stereo observations,” *Icarus* 283, 122–137, https://doi.org/10.1016/j.icarus.2016.05.012. These footprint data are not ingested as terrain or elevation. The repository README reports a 2026-12-15 cutoff; this date and the repository copies' archive identity need independent verification before making freshness claims.
 
-An optional `workflow_dispatch` job runs `scripts/verify-pgda-source.sh` to compare full publisher-hosted surface files against the recorded repository SHA-256 values. Download errors, non-200 responses and mismatches fail the check; it does not establish scientific validity or certify the other layers.
+The successful comparison can be repeated: an optional `workflow_dispatch` job runs `scripts/verify-pgda-source.sh` to compare full publisher-hosted surface files against the recorded repository SHA-256 values. Download errors, non-200 responses and mismatches fail the check; it does not establish scientific validity or certify the other layers.
 
 ## Safety and remaining work
 

@@ -1,7 +1,7 @@
 //go:build ignore
 
 // Extract a bounded native-resolution crop from a repository-supplied PGDA
-// candidate. Byte identity is recorded but is not independently authenticated.
+// candidate. Byte identity is recorded; only known hashes have a prior publisher comparison.
 // Run via: go run scripts/curate-local-lola.go -site Site01 -lat -89.5 -lon 222 -radius 1
 package main
 
@@ -71,7 +71,11 @@ func main() {
 	delete(prov, "downloaded_utc")
 	prov["extracted_utc"] = now.Format(time.RFC3339)
 	prov["source_sha256"] = sourceHash
-	prov["source_authentication"] = "Source bytes came from repository main; independent comparison against NASA-hosted original not yet performed."
+	prov["source_authentication"] = "Source bytes came from repository main; no publisher comparison has been recorded for this hash."
+	verified := map[string]string{"Site01": "3ba7b97cb00a2bcf21189c3aeb535f65afc21207154ab9f0d43c5bdc1f7e747e", "Site04": "38ff70dbdf2f066c2cfa94a646c3a59d653ce7f6b4528b15fc1b43ee397ce758"}
+	if sourceHash == verified[*site] {
+		prov["source_authentication"] = "Source SHA-256 matched the complete NASA PGDA surface file in Actions run 47778271225; this is byte identity, not scientific validation."
+	}
 	prov["citation"] = "Barker et al. (2021), Planetary and Space Science 203, 105119, doi:10.1016/j.pss.2020.105119"
 	if err = os.MkdirAll(*output, 0755); err != nil {
 		panic(err)

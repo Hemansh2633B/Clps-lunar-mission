@@ -528,7 +528,8 @@ try {
   assert((await page.evaluate(() => window.__CHANDRA_TERRAIN__?.mode)) === 'synthetic', 'an out-of-coverage real build does not substitute terrain');
   await page.locator('#terrain-dataset').selectOption('curated-pgda-site01-local');
   assert(/Barker et al\. \(2021\)/.test(await panel.innerText()), 'curated source citation is visible');
-  assert(/not yet performed/i.test(await panel.innerText()), 'source authentication limitation is visible');
+  assert(/matched the complete NASA PGDA surface file/i.test(await panel.innerText()), 'source byte comparison is visible');
+  assert(/not scientific validation/i.test(await panel.innerText()), 'scientific validation limitation is visible');
   await page.locator('#terrain-lat').fill('-89.5');
   await page.locator('#terrain-lon').fill('222');
   await page.locator('#terrain-radius').fill('0.5');

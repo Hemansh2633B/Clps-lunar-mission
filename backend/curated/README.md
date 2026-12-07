@@ -1,6 +1,6 @@
 # Repository-curated terrain datasets
 
-This is a read-only, build-time catalogue. It is separate from the mutable acquisition store; GitHub is never written by the application. The current manifest contains two small repository-derived LOLA 5 m surface crops for Site01 and Site04. Their filenames and metadata match NASA PGDA product 78, but their repository source bytes have not yet been independently authenticated against the archive; see [provenance and citations](../../docs/verification/repository-lunar-data.md). Consequently this feature does not make runtime downloads persistent, and existing production remains unchanged until a future reviewed deployment.
+This is a read-only, build-time catalogue. It is separate from the mutable acquisition store; GitHub is never written by the application. The current manifest contains two small repository-derived LOLA 5 m surface crops for Site01 and Site04. Their repository surface source bytes matched full NASA PGDA product 78 downloads by SHA-256; this verifies byte identity, not scientific validity; see [provenance and citations](../../docs/verification/repository-lunar-data.md). Consequently this feature does not make runtime downloads persistent, and existing production remains unchanged until a future reviewed deployment.
 
 To add a small dataset in a reviewed pull request:
 

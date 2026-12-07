@@ -22,7 +22,7 @@
           "native_landing_elevation_m": 1906.4458232514478,
           "scientific_validation": "Not independently validated; review source product documentation.",
           "sha256": "6a8874d29a546a6cbe0c810f5a1fcdfa608f584a4a04961894cdd58408f491de",
-          "source_authentication": "Source bytes came from repository main; independent comparison against NASA-hosted original not yet performed.",
+          "source_authentication": "Source SHA-256 matched the complete NASA PGDA surface file in Actions run 47778271225; this is byte identity, not scientific validation.",
           "source_pixel_window": [
             1484,
             1167,
@@ -60,7 +60,7 @@
           "native_landing_elevation_m": 769.6762636394017,
           "scientific_validation": "Not independently validated; review source product documentation.",
           "sha256": "a211ccd4ea4e145f164dc3220aec60bd9ba9da085e4a5e4f8d538c1e1762d569",
-          "source_authentication": "Source bytes came from repository main; independent comparison against NASA-hosted original not yet performed.",
+          "source_authentication": "Source SHA-256 matched the complete NASA PGDA surface file in Actions run 47778271225; this is byte identity, not scientific validation.",
           "source_pixel_window": [
             1370,
             1370,
