@@ -409,8 +409,10 @@ used for scientific/educational visualization; asset provenance is recorded in
 > **Regional inspection (work in progress):** Terrain Lab can sample a
 > configured regional DEM along bounded geodesic rays and compare the sampled
 > maxima with the local mask. Missing samples remain missing. This is not a
-> complete regional visibility model and does not change mission results; no
-> regional source is bundled or newly verified. See
+> complete regional visibility model. An inspection can be attached to a mission
+> site, where visibility, scores, and mission exports are blocked until coverage
+> and uncertainty are validated. The bundled small LOLA crops are not a regional
+> coverage product. See
 > [multiscale terrain](docs/architecture/multiscale-terrain.md).
 
 

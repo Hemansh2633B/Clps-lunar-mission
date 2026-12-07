@@ -1,5 +1,6 @@
 import type { EnergyHistoryRow, IntegrationDiagnostics } from '../engine/integration';
 import type { SiteGeometry } from './geometry';
+import type { RegionalHorizon } from '../terrain/types';
 import type { OccultationState } from '../engine/occultation';
 
 export type SiteCategory = 'polar' | 'reference' | 'far-side';
@@ -46,6 +47,8 @@ export interface TerrainProfile {
   /** Local (landing-centered) vs regional (distant-obstruction) analysis. */
   analysisScale?: 'local' | 'regional';
   regionalRadiusKm?: number;
+  /** Raw sampled inspection in its source frame; incomplete and not a visibility mask. */
+  regionalInspection?: RegionalHorizon;
   /** Authoritative vertical uncertainty (m) if a product provides it; else undefined. */
   verticalUncertaintyM?: number;
   effectiveResolutionM?: number;

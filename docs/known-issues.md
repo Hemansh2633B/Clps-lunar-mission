@@ -106,7 +106,7 @@ PGDA for real from a machine with network access; they have not been run.
   unlisted projections are refused. Convert with GDAL first.
 - **The Horizons comparison covers one site and three weeks** (Shackleton rim,
   December 2026). Agreement elsewhere is expected, not demonstrated.
-- **Mission horizon remains local only.** Terrain Lab offers nominal sampled regional inspection from an operator-configured DEM, but it does not establish complete coverage or change mission visibility. Acquisition subsets cover at most the 20 km analysis radius.
+- **Mission horizon remains local only.** Terrain Lab offers nominal sampled regional inspection from an existing DEM and can attach it to a mission site, but it does not establish complete coverage; such a mission site is explicitly blocked rather than silently evaluated as local-only. Acquisition subsets cover at most the 20 km analysis radius.
 - **Catalogue blanks are real.** Many reference-frame, vertical-datum, version
   and usage-terms fields read *Not confirmed* because the provider pages
   retrieved did not state them. They were not filled in.
@@ -397,7 +397,7 @@ The legacy ERR companion path did not independently establish matching pixel geo
 ## v2.1 draft integration blockers (2026-12-06)
 
 Regional sampling is an inspection-only nominal estimate, not mission visibility;
-coverage between discrete rays and source frame assertions remain unverified.
+its mission handoff is fail-closed. Coverage between discrete rays and source frame assertions remain unverified.
 ERR companion uncertainty is never certified or propagated as a bound; legacy
 values are not confidence intervals. The analytical ephemeris is the only runtime
 provider, not DE441. Identity-less legacy analytical cache snapshots remain
