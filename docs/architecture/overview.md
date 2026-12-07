@@ -326,7 +326,7 @@ deliverable, not a claim of shipped routes.
 
 The existing Go API now includes a bounded regional sampled-ray inspection of
 an already configured DEM. Terrain Lab displays local and regional samples with
-separate provenance, never as a verified combined mission horizon. The new
+separate provenance, never as a verified combined mission horizon. A regional inspection can be attached to a mission site, which remains blocked from mission conclusions. The new
 analytical provider interface identifies the current astronomy-engine model;
 unknown or DE441 requests fail explicitly. No kernel-backed provider is
 integrated, and the persisted analytical grid rejects a different provider

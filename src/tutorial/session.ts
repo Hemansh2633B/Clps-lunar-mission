@@ -153,6 +153,33 @@ const CONFIDENCE_TIERS = new Set(['measured', 'illustrative', 'synthetic', 'regi
 const MAX_ELEVATIONS = 3601; // 0.1° resolution incl. wrap point — the app never produces finer
 const MAX_FEATURES = 64;
 
+/** Bounded, untrusted persisted regional inspection; it is always blocked in
+ * the mission engine, even after successful restoration. */
+function validRegionalInspection(value: unknown, profile: Record<string, unknown>): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const r = value as Record<string, unknown>;
+  if (!finite(r.latitude) || !inRange(r.latitude, -90, 90) || !finite(r.longitude) || !inRange(r.longitude, -180, 360) ||
+      !finite(r.observer_elevation_m) || !inRange(r.observer_elevation_m, -20000, 20000) ||
+      !finite(r.eye_height_m) || r.eye_height_m !== profile.eyeHeightM ||
+      !finite(r.start_m) || !finite(r.end_m) || !finite(r.step_m) || r.start_m < 1 || r.end_m <= r.start_m || r.end_m > 200000 || r.step_m < 50 || r.step_m > 10000 ||
+      !finite(r.azimuth_step_deg) || r.azimuth_step_deg !== profile.resolutionDeg || !str(r.model) || !str(r.coverage_note)) return false;
+  if (typeof r.source !== 'object' || r.source === null) return false;
+  const source = r.source as Record<string, unknown>;
+  if (!str(source.filename) || source.synthetic !== false || !str(source.lunar_reference_frame) ||
+      !classifyFrame(source.lunar_reference_frame).recognized || classifyFrame(source.lunar_reference_frame).transform !== profile.frameTransform ||
+      !finite(source.lunar_radius_m) || source.lunar_radius_m <= 0 || !finite(source.elevation_reference_radius_m) || source.elevation_reference_radius_m <= 0) return false;
+  if (!Array.isArray(r.ground_resolution_m_at_observer) || r.ground_resolution_m_at_observer.length !== 2 || !r.ground_resolution_m_at_observer.every(x => finite(x) && x > 0)) return false;
+  if (!Array.isArray(r.rays) || r.rays.length !== 360 / r.azimuth_step_deg || r.rays.length > 360) return false;
+  return r.rays.every((ray, i) => {
+    if (typeof ray !== 'object' || ray === null) return false;
+    const q = ray as Record<string, unknown>;
+    return q.azimuth_deg === i * (r.azimuth_step_deg as number) && Number.isInteger(q.valid_samples) && Number.isInteger(q.total_samples) &&
+      (q.total_samples as number) > 0 && (q.total_samples as number) <= 4001 && (q.valid_samples as number) >= 0 && (q.valid_samples as number) <= (q.total_samples as number) &&
+      (q.nominal_elevation_deg === null ? q.valid_samples === 0 : finite(q.nominal_elevation_deg) && inRange(q.nominal_elevation_deg, -90, 90) && (q.valid_samples as number) > 0) &&
+      (q.max_obstacle_range_m === null ? q.valid_samples === 0 : finite(q.max_obstacle_range_m) && q.max_obstacle_range_m >= (r.start_m as number) && q.max_obstacle_range_m <= (r.end_m as number));
+  });
+}
+
 /** Deep terrain validation against the full TerrainProfile contract. */
 function validTerrain(t: unknown): t is TerrainProfile {
   if (typeof t !== 'object' || t === null) return false;
@@ -184,7 +211,10 @@ function validTerrain(t: unknown): t is TerrainProfile {
   if (o.synthetic !== undefined && typeof o.synthetic !== 'boolean') return false;
   if (o.frameVerified !== undefined && typeof o.frameVerified !== 'boolean') return false;
   if (o.frameTransform !== undefined && o.frameTransform !== null && (!str(o.frameTransform) || !FRAME_TRANSFORMS.has(o.frameTransform))) return false;
-  if (o.analysisScale !== undefined && o.analysisScale !== 'local') return false; // regional is NOT implemented — never accepted from storage
+  if (o.analysisScale !== undefined && o.analysisScale !== 'local' && o.analysisScale !== 'regional') return false;
+  if (o.analysisScale === 'regional') {
+    if (o.kind !== 'dem' || o.synthetic === true || !validRegionalInspection(o.regionalInspection, o)) return false;
+  } else if (o.regionalInspection !== undefined) return false;
   if (!optFinite(o.coveragePercent) || (o.coveragePercent !== undefined && !inRange(o.coveragePercent as number, 0, 100))) return false;
   for (const k of ['radiusKm', 'horizonRadiusKm', 'effectiveResolutionM', 'regionalRadiusKm']) {
     const v = o[k];

@@ -1,5 +1,6 @@
 import type { TerrainProfile } from '../types/mission';
-import type { HorizonMask } from './types';
+import type { HorizonMask, RegionalHorizon } from './types';
+import { regionalComparison } from './regional';
 import { classifyFrame, convertSite, rotateMaskAzimuths, frameResidualDeg } from '../engine/lunarFrame';
 
 /**
@@ -90,6 +91,41 @@ export function terrainProfileFromHorizon(mask: HorizonMask): TerrainProfile {
   };
 }
 
+/** Attach sampled regional evidence to a mission site without treating the
+ * sampled maxima as a complete horizon. The engine blocks conclusions until a
+ * validated coverage and uncertainty model exists. Values remain in source frame. */
+export function terrainProfileWithRegionalInspection(mask: HorizonMask, regional: RegionalHorizon, observerElevationM: number): TerrainProfile {
+  const block = horizonImportBlocked(mask);
+  if (block || mask.synthetic) throw new Error(block ?? 'Regional inspection requires a real local DEM.');
+  if (!Number.isFinite(observerElevationM) || !Number.isFinite(regional.observer_elevation_m) ||
+      Math.abs(observerElevationM - regional.observer_elevation_m) > 1e-6) {
+    throw new Error('Regional observer elevation differs from the local terrain observer.');
+  }
+  if (!Number.isFinite(mask.horizon_radius_km) || mask.horizon_radius_km <= 0 ||
+      !Number.isFinite(regional.start_m) || !Number.isFinite(regional.end_m) || !Number.isFinite(regional.step_m) ||
+      regional.start_m <= 0 || regional.start_m > mask.horizon_radius_km * 1000 + 1e-6 ||
+      regional.end_m <= mask.horizon_radius_km * 1000 || regional.end_m > 200000 || regional.step_m < 50 || regional.step_m > 10000) {
+    throw new Error('Regional range must overlap the local horizon and extend beyond it.');
+  }
+  regionalComparison(mask, regional);
+  const expectedCount = Math.ceil((regional.end_m - regional.start_m) / regional.step_m) + 1;
+  if (expectedCount * regional.rays.length > 100000 || regional.rays.some(ray =>
+      ray.total_samples !== expectedCount || (ray.valid_samples === 0
+        ? ray.max_obstacle_range_m !== null
+        : ray.max_obstacle_range_m === null || !Number.isFinite(ray.max_obstacle_range_m) || ray.max_obstacle_range_m < regional.start_m || ray.max_obstacle_range_m > regional.end_m))) {
+    throw new Error('Regional sample counts or obstacle ranges do not match the requested interval.');
+  }
+  const profile = terrainProfileFromHorizon(mask);
+  return {
+    ...profile,
+    label: `${profile.label} · regional sampled inspection`,
+    analysisScale: 'regional',
+    regionalRadiusKm: regional.end_m / 1000,
+    regionalInspection: structuredClone(regional),
+    accuracyNote: `${profile.accuracyNote} Regional samples are attached for inspection only; gaps between rays/samples and vertical uncertainty are unvalidated. Mission visibility is blocked.`,
+  };
+}
+
 /**
  * Gate quantitative mission use of an imported horizon. Synthetic demos are
  * allowed (clearly labeled everywhere). A real DEM with an unrecognized frame is
@@ -107,7 +143,7 @@ export function horizonImportBlocked(mask: HorizonMask): string | null {
       mask.ray_coverage_percent.some((coverage) => !Number.isFinite(coverage) || coverage !== 100)) {
     return 'Real DEM horizon has incomplete ray coverage. Download a wider crop or choose a covered location before using it in the mission planner.';
   }
-  if (mask.elevations_deg.some((h) => h <= -89.9)) {
+  if (mask.elevations_deg.some((h) => !Number.isFinite(h) || h <= -89.9 || h > 90)) {
     return 'One or more rays found no valid terrain sample. The mask cannot be used as a complete mission horizon.';
   }
   return null;
@@ -137,6 +173,10 @@ export function describeSourceProvenance(mask: HorizonMask): string | undefined 
   if (sourceUrl) parts.push(`source ${sourceUrl}`);
   if (retrieved) parts.push(`retrieved ${retrieved}`);
   if (checksum) parts.push(`checksum ${checksum}`);
+  const citation = text(sub.citation);
+  if (citation) parts.push(`citation ${citation}`);
+  const authentication = text(sub.source_authentication);
+  if (authentication) parts.push(authentication);
   if (mask.processing) parts.push(`resampled by ${mask.processing.engine} (${mask.processing.resampling}, ${mask.processing.transform})`);
   return parts.length > 0 ? parts.join(' · ').slice(0, 900) : undefined;
 }

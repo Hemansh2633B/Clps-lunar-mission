@@ -124,6 +124,8 @@ export function TerrainDataPanel({ online, datasets, datasetsError, datasetId, o
 
   const eligibility = modelEligibility(data);
   const m = meta?.value ?? null;
+  const subset = selected?.source?.provenance?.subset_provenance;
+  const crop = subset && typeof subset === 'object' && !Array.isArray(subset) ? subset as Record<string, unknown> : null;
   const planStale = acquire.phase === 'planned' && acquire.key !== planKey;
 
   return (
@@ -172,6 +174,9 @@ export function TerrainDataPanel({ online, datasets, datasetsError, datasetId, o
               </>} />
               <Row k="Resolution" v={selected.source.source_resolution ? `${selected.source.source_resolution.map((v) => Number(v.toPrecision(6))).join(' × ')} ${selected.source.source_resolution_unit ?? ''}` : 'Not reported'} />
               {selected.kind === 'curated' && <Row k="Storage" v="Repository-versioned, read-only · not a runtime acquisition" />}
+              {crop && typeof crop.latitude === 'number' && typeof crop.longitude === 'number' && typeof crop.analysis_radius_km === 'number' && <Row k="Crop centre" v={`${crop.latitude}°, ${crop.longitude}°E · ${crop.analysis_radius_km} km radius; use a smaller analysis radius near the centre`} />}
+              {crop && typeof crop.citation === 'string' && <Row k="Citation" v={crop.citation} />}
+              {crop && typeof crop.source_authentication === 'string' && <Row k="Source verification" v={crop.source_authentication} />}
               <Row k="Raster" v={`${selected.source.width} × ${selected.source.height} px`} />
               <Row k="Heights" v={`${selected.source.value_kind ?? 'height'} · ${selected.source.vertical_unit ?? 'unit not declared'}`} />
               <Row k="Datum" v={selected.source.elevation_reference} />

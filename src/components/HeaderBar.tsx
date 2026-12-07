@@ -46,7 +46,7 @@ export function HeaderBar({ timeMs, mode, onMode, compareMode, onCompare, terrai
     <>
       <div className="coralbar" />
       <header className="app-header" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '8px 14px', borderBottom: '1px solid var(--line)', background: 'rgba(248,241,228,.94)', backdropFilter: 'blur(8px)', flexShrink: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 11, flex: '0 0 auto' }}>
+        <div className="header-brand" style={{ display: 'flex', alignItems: 'center', gap: 11, flex: '0 0 auto' }}>
           <img src="/assets/patch.png" alt="CHANDRA mission patch" width={42} height={42} style={{ width: 42, height: 42, borderRadius: '50%', border: '1px solid var(--line)', objectFit: 'cover', flex: '0 0 auto' }} />
           <div title="CHANDRA — Sanskrit lunar deity, “the shining one”">
             <div className="display" style={{ fontSize: 19, lineHeight: 1, fontWeight: 600, whiteSpace: 'nowrap' }}>CHANDRA</div>
