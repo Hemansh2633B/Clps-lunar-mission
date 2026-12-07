@@ -35,7 +35,7 @@ Matching headers or hashes of local copies alone do not validate accuracy or ori
 Main commit `4daacc1` adds LFS pointers for Site07, Site11, Site20 and Site23 5 m surface, count, slope and RMS layers, and for two DE441 SPK parts. On this branch they were merged as pointers without automatic multi-gigabyte download. A targeted `git lfs pull` for the Site07 surface object failed reaching GitHub LFS object storage (EOF); therefore those additional raster bytes and kernels were not read or validated here. Their LFS SHA-256 OIDs describe expected object identity, not a successful comparison. The existing embedded Site01 and Site04 crops are unchanged.
 
 An opt-in Go check, `TestRepositoryLOLAPairedRMS`, compares the full raster
-geotransforms, GeoTIFF keys, dimensions and scale, then samples a fixed 9 × 9
+geotransforms, numeric GeoTIFF keys (including pixel registration), dimensions and scale, records any differences in descriptive keys, then samples a fixed 9 × 9
 lattice of paired height/RMS pixels. It rejects missing files, pointer text,
 registration mismatches and negative or non-finite valid RMS samples. On the
 repository Site01 and Site04 files, both pairs had 3,200 × 3,200 pixels, 5 m
@@ -44,3 +44,5 @@ checks neither every pixel nor scientific uncertainty propagation; RMS does not
 become a deterministic bound. The four new sites can be checked through the
 opt-in LFS LOLA paired audit in a network-enabled Actions runner; no kernel is
 fetched by that job.
+
+The first network-enabled audit, [Actions run 47836684767](https://github.com/Hemansh2633B/Clps-lunar-mission/actions/runs/47836684767), downloaded the eight requested LFS files. Site07 and Site11 each passed the original strict GeoTIFF-key comparison with 81/81 valid pairs. Site20 and Site23 had matching transforms and numeric keys but differing descriptive citation strings (`unnamed` / `unknown` and meridian naming); the original all-keys-identical check rejected them before sampling. The check now records text differences separately while still requiring exact agreement in all numeric keys, including raster registration. A rerun is needed for their paired samples. These are registration checks, not independent validation of either datum or error semantics.

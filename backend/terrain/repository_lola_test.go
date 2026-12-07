@@ -14,6 +14,43 @@ import (
 	"chandra/backend/geotiff"
 )
 
+// GeoTIFF citation keys are descriptive text and may differ between otherwise
+// equivalent rasters. Compare every numeric key exactly and report citation
+// differences separately; this cannot establish that the stated datum is correct.
+func comparableNumericGeoKeys(a, b map[int]geotiff.GeoKey) (bool, bool) {
+	textDiff := false
+	for k, left := range a {
+		right, ok := b[k]
+		if !ok || left.Kind != right.Kind {
+			return false, textDiff
+		}
+		if left.Kind == 'a' {
+			textDiff = textDiff || left.ASCII != right.ASCII
+			continue
+		}
+		if !reflect.DeepEqual(left, right) {
+			return false, textDiff
+		}
+	}
+	return len(a) == len(b), textDiff
+}
+
+func TestComparableNumericGeoKeys(t *testing.T) {
+	a := map[int]geotiff.GeoKey{1025: {ID: 1025, Kind: 's', Short: 1}, 1026: {ID: 1026, Kind: 'a', ASCII: "unknown"}}
+	b := map[int]geotiff.GeoKey{1025: {ID: 1025, Kind: 's', Short: 1}, 1026: {ID: 1026, Kind: 'a', ASCII: "unnamed"}}
+	if equal, textDiff := comparableNumericGeoKeys(a, b); !equal || !textDiff {
+		t.Fatal("descriptive difference misclassified")
+	}
+	b[1025] = geotiff.GeoKey{ID: 1025, Kind: 's', Short: 2}
+	if equal, _ := comparableNumericGeoKeys(a, b); equal {
+		t.Fatal("pixel registration mismatch accepted")
+	}
+	delete(b, 1025)
+	if equal, _ := comparableNumericGeoKeys(a, b); equal {
+		t.Fatal("missing key accepted")
+	}
+}
+
 // Opt-in repository-data audit. Registration and finite samples are not a
 // validated statistical error model or evidence that an RMS value is a bound.
 func TestRepositoryLOLAPairedRMS(t *testing.T) {
@@ -55,7 +92,8 @@ func TestRepositoryLOLAPairedRMS(t *testing.T) {
 			_, rms, rmsHash := open("toterr")
 			demGT, demOK := dem.Geotransform()
 			rmsGT, rmsOK := rms.Geotransform()
-			if !demOK || !rmsOK || dem.Width != rms.Width || dem.Height != rms.Height || demGT != rmsGT || !reflect.DeepEqual(dem.GeoKeys, rms.GeoKeys) {
+			sameNumericKeys, textDiff := comparableNumericGeoKeys(dem.GeoKeys, rms.GeoKeys)
+			if !demOK || !rmsOK || dem.Width != rms.Width || dem.Height != rms.Height || demGT != rmsGT || !sameNumericKeys {
 				t.Fatalf("surface and RMS georeferencing do not match: %v %v / %v %v", demGT, rmsGT, dem.GeoKeys, rms.GeoKeys)
 			}
 			if dem.Scale != rms.Scale || dem.Offset != rms.Offset || dem.SamplesPerPixel != 1 || rms.SamplesPerPixel != 1 {
@@ -85,7 +123,7 @@ func TestRepositoryLOLAPairedRMS(t *testing.T) {
 			if valid == 0 {
 				t.Fatal("no valid paired samples")
 			}
-			t.Logf("%s %dx%d gt=%v valid_pairs=%d/81 surface_sha256=%s rms_sha256=%s (RMS is not a hard bound)", site, dem.Width, dem.Height, demGT, valid, demHash, rmsHash)
+			t.Logf("%s %dx%d gt=%v valid_pairs=%d/81 descriptive_geokeys_differ=%t surface_sha256=%s rms_sha256=%s (RMS is not a hard bound)", site, dem.Width, dem.Height, demGT, valid, textDiff, demHash, rmsHash)
 		})
 	}
 }
