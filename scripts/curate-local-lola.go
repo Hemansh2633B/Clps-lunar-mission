@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -22,17 +23,25 @@ import (
 )
 
 func main() {
-	site := flag.String("site", "", "Site01 or Site04")
+	site := flag.String("site", "", "Site01, Site04, Site07, Site11, Site20 or Site23")
 	lat := flag.Float64("lat", -89.5, "planetocentric latitude")
 	lon := flag.Float64("lon", 222, "east longitude")
 	radius := flag.Float64("radius", 1, "crop radius in km, 0.5–2")
 	output := flag.String("output", "", "output directory")
+	root := flag.String("source-root", "", "source directory; defaults to the repository location for the site")
+	center := flag.Bool("center", false, "use the raster centre as the crop centre (not an official landing point)")
 	flag.Parse()
-	if (*site != "Site01" && *site != "Site04") || *radius < .5 || *radius > 2 || *output == "" {
-		panic("provide Site01 or Site04, radius 0.5–2 km and output directory")
+	if (*site != "Site01" && *site != "Site04" && *site != "Site07" && *site != "Site11" && *site != "Site20" && *site != "Site23") || math.IsNaN(*radius) || math.IsInf(*radius, 0) || *radius < .5 || *radius > 2 || *output == "" {
+		panic("provide a known site, radius 0.5–2 km and output directory")
 	}
 	name := *site + "_final_adj_5mpp_surf.tif"
-	path := filepath.Join("chandra-data", "lola-5m", *site, name)
+	if *root == "" {
+		*root = "data/regional-lola-5m"
+		if *site == "Site01" || *site == "Site04" {
+			*root = "chandra-data/lola-5m"
+		}
+	}
+	path := filepath.Join(*root, *site, name)
 	f, err := os.Open(path)
 	if err != nil {
 		panic(err)
@@ -57,6 +66,16 @@ func main() {
 		panic(err)
 	}
 	defer d.Close()
+	if *center {
+		col, row := float64(tif.Width)/2, float64(tif.Height)/2
+		x := d.GT[0] + col*d.GT[1] + row*d.GT[2]
+		y := d.GT[3] + col*d.GT[4] + row*d.GT[5]
+		lo, la, ok := d.CRS.Inverse(x, y)
+		if !ok {
+			panic("raster centre cannot be converted to lunar coordinates")
+		}
+		*lat, *lon = la, lo
+	}
 	plan, err := lola.PlanSubset(d, *lat, *lon, *radius)
 	if err != nil {
 		panic(err)
@@ -71,7 +90,7 @@ func main() {
 	delete(prov, "downloaded_utc")
 	prov["extracted_utc"] = now.Format(time.RFC3339)
 	prov["source_sha256"] = sourceHash
-	prov["source_authentication"] = "Source bytes came from repository main; no publisher comparison has been recorded for this hash."
+	prov["source_authentication"] = "Source bytes came from repository main; no publisher byte comparison has been recorded for this hash."
 	verified := map[string]string{"Site01": "3ba7b97cb00a2bcf21189c3aeb535f65afc21207154ab9f0d43c5bdc1f7e747e", "Site04": "38ff70dbdf2f066c2cfa94a646c3a59d653ce7f6b4528b15fc1b43ee397ce758"}
 	if sourceHash == verified[*site] {
 		prov["source_authentication"] = "Source SHA-256 matched the complete NASA PGDA surface file in Actions run 47778271225; this is byte identity, not scientific validation."
@@ -92,5 +111,5 @@ func main() {
 	if err = os.WriteFile(config, append(bytes, '\n'), 0644); err != nil {
 		panic(err)
 	}
-	fmt.Printf("source=%s sha256=%s\nwindow=%v crop=%d bytes sha256=%s\nfiles=%s %s\n", path, sourceHash, plan.Window, len(sub.TIFF), sub.SHA256, raster, config)
+	fmt.Printf("source=%s sha256=%s\ncentre_latitude=%.8f centre_longitude=%.8f radius_km=%.3f\nwindow=%v crop=%d bytes sha256=%s\nfiles=%s %s\n", path, sourceHash, *lat, *lon, *radius, plan.Window, len(sub.TIFF), sub.SHA256, raster, config)
 }
