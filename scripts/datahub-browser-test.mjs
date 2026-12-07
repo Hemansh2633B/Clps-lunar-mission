@@ -295,11 +295,21 @@ try {
   const requested = tileRequests.map((u) => /\/(\d+\/\d+\/\d+)\.png$/.exec(u)[1]).sort();
   assert(level === 4 && JSON.stringify(requested) === JSON.stringify([...expected].sort()), `requested tiles ${requested} equal the first-principles set ${expected}`);
   assert(tileRequests.every((u) => u.startsWith('https://trek.nasa.gov/tiles/Moon/SP/LRO_LOLA_Shade_SPole875_5mp_v04/1.0.0/default/default028mm/')), 'tile URLs follow the documented Trek REST template');
-  const stage = await page.locator('.polar-stage').boundingBox();
+  // Read the stage and every tile in one layout snapshot. Separate protocol
+  // calls can straddle scroll anchoring or a layout update and compare viewport
+  // coordinates from different instants, even when the relative geometry is right.
+  const geometry = await page.evaluate(() => {
+    const stage = document.querySelector('.polar-stage');
+    if (!stage) throw new Error('Missing polar stage');
+    const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width }; };
+    return { stage: box(stage), tiles: Object.fromEntries([...stage.querySelectorAll('img[data-tile]')].map(el => [el.getAttribute('data-tile'), box(el)])) };
+  });
+  const stage = geometry.stage;
   const kCss = stage.width / SIZE;
   for (const key of expected) {
     const [, r, c] = key.split('/').map(Number);
-    const box = await page.locator(`img[data-tile="${key}"]`).boundingBox();
+    const box = geometry.tiles[key];
+    assert(box, `tile ${key} is rendered`);
     const gx = TOP_LEFT[0] + c * span, gy = TOP_LEFT[1] - r * span;
     near(box.x - stage.x, (SIZE / 2 + (gx / rho(5)) * RADIUS) * kCss, 0.6, `tile ${key} left edge`);
     near(box.y - stage.y, (SIZE / 2 - (gy / rho(5)) * RADIUS) * kCss, 0.6, `tile ${key} top edge`);
