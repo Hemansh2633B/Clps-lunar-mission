@@ -412,3 +412,16 @@ used for scientific/educational visualization; asset provenance is recorded in
 > complete regional visibility model and does not change mission results; no
 > regional source is bundled or newly verified. See
 > [multiscale terrain](docs/architecture/multiscale-terrain.md).
+
+
+### Repository-supplied lunar data
+
+The draft includes two small, read-only LOLA 5 m surface crops derived from
+repository Site01 and Site04 files. Select a curated dataset in Terrain Lab and
+use the displayed crop centre with a small radius; terrain outside it is unknown.
+The original filenames and metadata match [NASA PGDA product 78](https://pgda.gsfc.nasa.gov/products/78),
+but the repository bytes have not been independently authenticated against the
+archive. Cite Barker et al. (2021), *Planetary and Space Science* 203, 105119,
+[doi:10.1016/j.pss.2020.105119](https://doi.org/10.1016/j.pss.2020.105119).
+See [data provenance and limitations](docs/verification/repository-lunar-data.md).
+The NAC files are footprint metadata, not terrain DEMs; ERR/RMS is not a hard bound.

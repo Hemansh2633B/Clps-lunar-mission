@@ -618,13 +618,14 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
   const eyeError = !Number.isFinite(eyeHeight) || eyeHeight < 0 || eyeHeight > 50 ? 'Eye height must be 0–50 m.' : null;
 
   const acquiredCount = datasets?.datasets.filter((d) => d.kind === 'acquired' && d.ready).length ?? 0;
+  const curatedCount = datasets?.datasets.filter((d) => d.kind === 'curated' && d.ready).length ?? 0;
 
   return (
     <section className="panel terrain-lab" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <div className="panel-header">
         <span className="panel-title"><Box size={13} /> Terrain Lab · 3D DEM inspector</span>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className={`chip ${backendOnline ? 'nominal' : 'solar'}`} data-testid="terrain-backend-chip">{backendOnline ? (backend?.dem_ready ? 'DEM ready' : acquiredCount > 0 ? `API online · ${acquiredCount} acquired` : 'API online · no DEM') : 'API offline · demo only'}</span>
+          <span className={`chip ${backendOnline ? 'nominal' : 'solar'}`} data-testid="terrain-backend-chip">{backendOnline ? (backend?.dem_ready ? 'DEM ready' : acquiredCount > 0 ? `API online · ${acquiredCount} acquired` : curatedCount > 0 ? `API online · ${curatedCount} curated` : 'API online · no DEM') : 'API offline · demo only'}</span>
           <span className={`chip ${data?.synthetic ? 'solar' : 'earth'}`}>{data ? (data.synthetic ? 'Synthetic demo' : 'Real DEM') : 'No model'}</span>
         </div>
       </div>

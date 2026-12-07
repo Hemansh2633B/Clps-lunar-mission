@@ -1,4 +1,81 @@
 {
   "version": 1,
-  "datasets": []
+  "datasets": [
+    {
+      "id": "curated-pgda-site01-local",
+      "file": "curated-pgda-site01-local.geotiff",
+      "sha256": "6a8874d29a546a6cbe0c810f5a1fcdfa608f584a4a04961894cdd58408f491de",
+      "options": {
+        "vertical_unit": "m",
+        "value_kind": "elevation",
+        "elevation_reference": "LOLA surface height relative to 1737.4 km lunar reference sphere; source metadata requires review",
+        "elevation_reference_radius_m": 1737400,
+        "lunar_reference_frame": "MOON_ME (JPL DE421)",
+        "subset_provenance": {
+          "acquired_by": "chandra-native-go",
+          "analysis_radius_km": 1,
+          "citation": "Barker et al. (2021), Planetary and Space Science 203, 105119, doi:10.1016/j.pss.2020.105119",
+          "err_certified": false,
+          "extracted_utc": "2026-12-07T07:43:49Z",
+          "latitude": -89.5,
+          "longitude": 222,
+          "native_landing_elevation_m": 1906.4458232514478,
+          "scientific_validation": "Not independently validated; review source product documentation.",
+          "sha256": "6a8874d29a546a6cbe0c810f5a1fcdfa608f584a4a04961894cdd58408f491de",
+          "source_authentication": "Source bytes came from repository main; independent comparison against NASA-hosted original not yet performed.",
+          "source_pixel_window": [
+            1484,
+            1167,
+            574,
+            573
+          ],
+          "source_sha256": "3ba7b97cb00a2bcf21189c3aeb535f65afc21207154ab9f0d43c5bdc1f7e747e"
+        },
+        "source_url": "https://pgda.gsfc.nasa.gov/data/LOLA_5mpp/Site01/Site01_final_adj_5mpp_surf.tif",
+        "product_page": "https://pgda.gsfc.nasa.gov/products/78",
+        "product_id": "pgda78-Site01-5m-surface",
+        "provider": "NASA GSFC PGDA / LRO LOLA",
+        "coverage_note": "Small repository-derived crop; missing terrain outside crop remains unknown.",
+        "nominal_resolution_m": 5
+      }
+    },
+    {
+      "id": "curated-pgda-site04-local",
+      "file": "curated-pgda-site04-local.geotiff",
+      "sha256": "a211ccd4ea4e145f164dc3220aec60bd9ba9da085e4a5e4f8d538c1e1762d569",
+      "options": {
+        "vertical_unit": "m",
+        "value_kind": "elevation",
+        "elevation_reference": "LOLA surface height relative to 1737.4 km lunar reference sphere; source metadata requires review",
+        "elevation_reference_radius_m": 1737400,
+        "lunar_reference_frame": "MOON_ME (JPL DE421)",
+        "subset_provenance": {
+          "acquired_by": "chandra-native-go",
+          "analysis_radius_km": 1,
+          "citation": "Barker et al. (2021), Planetary and Space Science 203, 105119, doi:10.1016/j.pss.2020.105119",
+          "err_certified": false,
+          "extracted_utc": "2026-12-07T07:43:49Z",
+          "latitude": -89.7668,
+          "longitude": 188.13,
+          "native_landing_elevation_m": 769.6762636394017,
+          "scientific_validation": "Not independently validated; review source product documentation.",
+          "sha256": "a211ccd4ea4e145f164dc3220aec60bd9ba9da085e4a5e4f8d538c1e1762d569",
+          "source_authentication": "Source bytes came from repository main; independent comparison against NASA-hosted original not yet performed.",
+          "source_pixel_window": [
+            1370,
+            1370,
+            460,
+            460
+          ],
+          "source_sha256": "38ff70dbdf2f066c2cfa94a646c3a59d653ce7f6b4528b15fc1b43ee397ce758"
+        },
+        "source_url": "https://pgda.gsfc.nasa.gov/data/LOLA_5mpp/Site04/Site04_final_adj_5mpp_surf.tif",
+        "product_page": "https://pgda.gsfc.nasa.gov/products/78",
+        "product_id": "pgda78-Site04-5m-surface",
+        "provider": "NASA GSFC PGDA / LRO LOLA",
+        "coverage_note": "Small repository-derived crop; missing terrain outside crop remains unknown.",
+        "nominal_resolution_m": 5
+      }
+    }
+  ]
 }

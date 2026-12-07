@@ -1,0 +1,28 @@
+# Repository lunar data: provenance and use
+
+Main commit `6d16a44` contains the `chandra-data/` files introduced by PR #21. These bytes were already in GitHub; this branch did **not** download the originals and has not independently authenticated their checksums against the archive. Matching filenames and raster metadata are evidence of consistency, not proof of origin. Source SHA-256 values below identify the repository copies.
+
+## LOLA 5 m south-pole sites
+
+The [NASA GSFC Planetary Geodesy Data Archive product 78](https://pgda.gsfc.nasa.gov/products/78) identifies Site01 as Connecting Ridge and Site04 as Shackleton rim. Its archive lists `_surf` (surface-interpolated height, metres), `_ldec` (number of LOLA spots per pixel), `_slp` (slope in degrees), `_toterr` (RMS height uncertainty, metres), and `_slperr` (RMS slope uncertainty, degrees). NASA describes the 5 m GeoTIFFs as south-polar stereographic, MOON_ME DE421, and notes approximately 90% of the 5 m pixels are interpolated. RMS is **not** a hard bound, and neither 5 m pixel spacing nor a count grid establishes true 5 m accuracy.
+
+Required citation: Barker, M. K., et al. (2021), “Improved LOLA elevation maps for south pole landing sites: Error estimates and their impact on illumination conditions,” *Planetary and Space Science* 203, 105119, https://doi.org/10.1016/j.pss.2020.105119. The site numbering references Mazarico et al. (2011), https://doi.org/10.1016/j.icarus.2010.10.030. Product page and file URLs are in each crop's manifest provenance.
+
+| Repository surface source | SHA-256 of source bytes | Embedded crop ID | Crop SHA-256 |
+| --- | --- | --- | --- |
+| `Site01_final_adj_5mpp_surf.tif` | `3ba7b97cb00a2bcf21189c3aeb535f65afc21207154ab9f0d43c5bdc1f7e747e` | `curated-pgda-site01-local` | `6a8874d29a546a6cbe0c810f5a1fcdfa608f584a4a04961894cdd58408f491de` |
+| `Site04_final_adj_5mpp_surf.tif` | `38ff70dbdf2f066c2cfa94a646c3a59d653ce7f6b4528b15fc1b43ee397ce758` | `curated-pgda-site04-local` | `a211ccd4ea4e145f164dc3220aec60bd9ba9da085e4a5e4f8d538c1e1762d569` |
+
+The native Go subsetter preserved source pixel values, GeoTIFF keys, NoData and scale, and verified the interpolated landing height after serialization. Site01 crop centre is −89.5°, 222°E, pixel window `[1484,1167,574,573]`; Site04 is −89.7668°, 188.13°E, window `[1370,1370,460,460]`. Each is a planned 1 km-radius crop; choose a smaller analysis radius near the centre to accommodate resampling and edge margins. These are crop centres, not claims of official landing-site coordinates. The catalogue embeds only the two surface crops, not the large source files, count, slope, uncertainty, or NAC files. Raster and manifest SHA-256 are checked at startup. The original large files remain in repository history as they were on main.
+
+In Terrain Lab, choose either curated dataset, use its displayed crop centre and e.g. a 0.5 km radius, select Real DEM, then Build terrain. Source/citation and crop limits appear in dataset details and provenance. Coverage outside the crop is unknown; the local sampled horizon omits distant terrain and has no certified uncertainty. Curated data are read-only, build-time bundled; runtime acquisitions are separate and may be ephemeral. The earlier runtime branch has not been deployed to production by this change.
+
+Reproduce from the checked-out originals with `go run scripts/curate-local-lola.go -site Site01 -lat -89.5 -lon 222 -radius 1 -output <dir>` and the analogous Site04 command; outputs should be staged with `npm run curate:dataset`. Extraction time metadata may differ. Inspect before publishing; no tool certifies source provenance or scientific validity.
+
+## LROC NAC footprint files
+
+`chandra-data/lroc-nac` contains 180°/360° domain shapefiles, DBFs, archive ZIPs, associated metadata and an image, **not the underlying elevation models**. The [LROC product page](https://data.lroc.im-ldi.com/lroc/view_rdr/SHAPEFILE_NAC_DTMS) describes footprint polygons and error attributes. The supplied README cites Henriksen et al. (2017), “Extracting accurate and precise topography from LROC narrow angle camera stereo observations,” *Icarus* 283, 122–137, https://doi.org/10.1016/j.icarus.2016.05.012. These footprint data are not ingested as terrain or elevation. The repository README reports a 2026-12-15 cutoff, later than the session's current 2026-12-06 date; that date and the repository copies' archive identity need independent verification before making freshness claims.
+
+## Safety and remaining work
+
+Matching headers or hashes of local copies alone do not validate accuracy or origin. The `_toterr` layers are RMS estimates, not certified deterministic bounds; the existing companion pipeline remains fail-closed. Regional mission integration, uncertainty propagation, runtime DE441 and removal of battery simulation remain incomplete. See `nasa-lola-companion-evidence.md` and `v2.1-stabilization-report.md` for prior live results and limitations.

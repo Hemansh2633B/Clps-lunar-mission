@@ -137,6 +137,10 @@ export function describeSourceProvenance(mask: HorizonMask): string | undefined 
   if (sourceUrl) parts.push(`source ${sourceUrl}`);
   if (retrieved) parts.push(`retrieved ${retrieved}`);
   if (checksum) parts.push(`checksum ${checksum}`);
+  const citation = text(sub.citation);
+  if (citation) parts.push(`citation ${citation}`);
+  const authentication = text(sub.source_authentication);
+  if (authentication) parts.push(authentication);
   if (mask.processing) parts.push(`resampled by ${mask.processing.engine} (${mask.processing.resampling}, ${mask.processing.transform})`);
   return parts.length > 0 ? parts.join(' · ').slice(0, 900) : undefined;
 }
