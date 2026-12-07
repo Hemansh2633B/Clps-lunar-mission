@@ -28,3 +28,19 @@ The successful comparison can be repeated: an optional `workflow_dispatch` job r
 ## Safety and remaining work
 
 Matching headers or hashes of local copies alone do not validate accuracy or origin. The `_toterr` layers are RMS estimates, not certified deterministic bounds; the existing companion pipeline remains fail-closed. Regional mission integration, uncertainty propagation, runtime DE441 and removal of battery simulation remain incomplete. See `nasa-lola-companion-evidence.md` and `v2.1-stabilization-report.md` for prior live results and limitations.
+
+
+## Additional LFS objects from main
+
+Main commit `4daacc1` adds LFS pointers for Site07, Site11, Site20 and Site23 5 m surface, count, slope and RMS layers, and for two DE441 SPK parts. On this branch they were merged as pointers without automatic multi-gigabyte download. A targeted `git lfs pull` for the Site07 surface object failed reaching GitHub LFS object storage (EOF); therefore those additional raster bytes and kernels were not read or validated here. Their LFS SHA-256 OIDs describe expected object identity, not a successful comparison. The existing embedded Site01 and Site04 crops are unchanged.
+
+An opt-in Go check, `TestRepositoryLOLAPairedRMS`, compares the full raster
+geotransforms, GeoTIFF keys, dimensions and scale, then samples a fixed 9 × 9
+lattice of paired height/RMS pixels. It rejects missing files, pointer text,
+registration mismatches and negative or non-finite valid RMS samples. On the
+repository Site01 and Site04 files, both pairs had 3,200 × 3,200 pixels, 5 m
+spacing, matching georeferencing and 81/81 valid paired sample locations. This
+checks neither every pixel nor scientific uncertainty propagation; RMS does not
+become a deterministic bound. The four new sites can be checked through the
+opt-in LFS LOLA paired audit in a network-enabled Actions runner; no kernel is
+fetched by that job.

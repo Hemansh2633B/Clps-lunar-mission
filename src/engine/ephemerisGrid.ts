@@ -26,7 +26,7 @@ import type { EphemerisSample } from '../types/mission';
 import type { V3 } from './vectors';
 import { dot, length, mul, norm, sub } from './vectors';
 import { siteEphemeris, type GeocentricState } from './ephemeris';
-import { ANALYTICAL_PROVIDER } from './ephemerisProvider';
+import { ANALYTICAL_PROVIDER, providerCovers, type EphemerisProvider } from './ephemerisProvider';
 
 /** Spacing of the precomputed grid. */
 export const GRID_STEP_MS = 30 * 60_000;
@@ -42,20 +42,39 @@ export const GRID_NODE_LIMIT = 2_880;
  */
 export const GRID_MAX_INTERPOLATION_ERROR_DEG = 1e-3;
 
-const cache = new Map<number, GeocentricState>(); // insertion order == LRU order
-
+// One global LRU budget across all providers, keyed by the complete model
+// identity as well as epoch. No ephemeris from one provider can be reused by
+// another merely because the requested UTC time is equal.
+type CacheEntry = { providerIdentity: string; timeMs: number; state: GeocentricState };
+const cache = new Map<string, CacheEntry>();
+const cacheKey = (provider: EphemerisProvider, timeMs: number) => JSON.stringify([provider.cacheIdentity, timeMs]);
 const nodeTime = (timeMs: number) => Math.round(timeMs / GRID_STEP_MS) * GRID_STEP_MS;
 
-function node(timeMs: number): GeocentricState {
-  const key = nodeTime(timeMs);
+/** Validate every value that the interpolator or site geometry consumes. */
+export function validGeocentricState(value: unknown, timeMs: number): value is GeocentricState {
+  if (!value || typeof value !== 'object') return false;
+  const s = value as Partial<GeocentricState>;
+  const vec = (v: V3 | undefined) => !!v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z) && length(v) > 0;
+  const l = s.libration;
+  return s.timeMs === timeMs && !!s.bodyFrame && vec(s.bodyFrame.x) && vec(s.bodyFrame.y) && vec(s.bodyFrame.z) &&
+    vec(s.sunDirection) && vec(s.earthFromMoonEqjKm) && Number.isFinite(s.sunDistanceKm) && s.sunDistanceKm! > 0 &&
+    !!l && [l.subEarthLatitudeDeg, l.subEarthLongitudeDeg, l.opticalLatitudeDeg, l.opticalLongitudeDeg,
+      s.subsolarLatitudeDeg, s.subsolarLongitudeDeg].every(v => typeof v === 'number' && Number.isFinite(v));
+}
+
+function node(timeMs: number, provider: EphemerisProvider): GeocentricState {
+  const t = nodeTime(timeMs);
+  const key = cacheKey(provider, t);
   const hit = cache.get(key);
   if (hit !== undefined) {
     cache.delete(key);
     cache.set(key, hit);
-    return hit;
+    return hit.state;
   }
-  const built = ANALYTICAL_PROVIDER.geocentric(key);
-  cache.set(key, built);
+  if (providerCovers(provider, t) === false) throw new RangeError(`Epoch outside ${provider.id} coverage`);
+  const built = provider.geocentric(t);
+  if (!validGeocentricState(built, t)) throw new Error(`Ephemeris provider ${provider.id} returned a malformed state or a different epoch`);
+  cache.set(key, { providerIdentity: provider.cacheIdentity, timeMs: t, state: built });
   while (cache.size > GRID_NODE_LIMIT) {
     const oldest = cache.keys().next().value;
     if (oldest === undefined) break;
@@ -81,13 +100,23 @@ function blendDirection(a: V3, b: V3, f: number): V3 {
  * than blending Euler angles: a frame is a rotation, and averaging its angles is
  * not the same rotation.
  */
-export function geocentricStateAt(timeMs: number): GeocentricState {
+export function geocentricStateAt(timeMs: number, provider: EphemerisProvider = ANALYTICAL_PROVIDER): GeocentricState {
+  if (!Number.isFinite(timeMs) || providerCovers(provider, timeMs) === false) throw new RangeError(`Epoch outside ${provider.id} coverage`);
   // Bracket the requested epoch rather than extrapolating from the nearest
   // node. Floor also handles epochs before the Unix epoch correctly.
   const t0 = Math.floor(timeMs / GRID_STEP_MS) * GRID_STEP_MS;
-  if (t0 === timeMs) return node(t0);
-  const a = node(t0);
-  const b = node(t0 + GRID_STEP_MS);
+  if (t0 === timeMs) return node(t0, provider);
+  // At a coverage edge the normal bracket can cross the kernel boundary. Use
+  // the provider's exact evaluation instead of extrapolating or requesting a
+  // node outside coverage. A provider-specific interpolation bound is still
+  // required before enabling any non-analytical provider in the mission engine.
+  if (providerCovers(provider, t0) === false || providerCovers(provider, t0 + GRID_STEP_MS) === false) {
+    const exact = provider.geocentric(timeMs);
+    if (!validGeocentricState(exact, timeMs)) throw new Error(`Ephemeris provider ${provider.id} returned a malformed state or a different epoch`);
+    return exact;
+  }
+  const a = node(t0, provider);
+  const b = node(t0 + GRID_STEP_MS, provider);
   const f = (timeMs - t0) / GRID_STEP_MS;
 
   // Blend the axis and one in-plane vector, then rebuild an orthonormal triad from
@@ -143,18 +172,18 @@ export function directionSeparationDeg(a: { azimuthDeg: number; elevationDeg: nu
 export const _gridStats = () => ({ size: cache.size, limit: GRID_NODE_LIMIT, stepMs: GRID_STEP_MS });
 export const _resetGrid = () => cache.clear();
 /** Snapshot of resident node times, in cache order. */
-export const _gridEntries = (): [number, GeocentricState][] => [...cache.entries()];
-export const _gridEntry = (t: number): GeocentricState | undefined => cache.get(t);
-/**
- * Insert already-computed nodes (used to restore a persisted grid). Nodes are
- * validated structurally and must sit exactly on the grid before they are used.
- */
-export function _seedGrid(nodes: [number, GeocentricState][]): number {
+export const _gridEntries = (provider: EphemerisProvider = ANALYTICAL_PROVIDER): [number, GeocentricState][] =>
+  [...cache.values()].filter(entry => entry.providerIdentity === provider.cacheIdentity).map(entry => [entry.timeMs, entry.state]);
+export const _gridEntry = (t: number, provider: EphemerisProvider = ANALYTICAL_PROVIDER): GeocentricState | undefined => cache.get(cacheKey(provider, t))?.state;
+/** Seed only the requested provider namespace; never infer a provider from a node. */
+export function _seedGrid(nodes: [number, GeocentricState][], provider: EphemerisProvider = ANALYTICAL_PROVIDER): number {
   let seeded = 0;
-  for (const [t, state] of nodes) {
-    if (!Number.isFinite(t) || t % GRID_STEP_MS !== 0) continue;
-    if (!state || state.timeMs !== t || !Number.isFinite(state.sunDistanceKm)) continue;
-    cache.set(t, state);
+  for (const entry of nodes) {
+    if (!Array.isArray(entry) || entry.length !== 2) continue;
+    const [t, state] = entry;
+    if (!Number.isFinite(t) || t % GRID_STEP_MS !== 0 || providerCovers(provider, t) === false) continue;
+    if (!validGeocentricState(state, t)) continue;
+    cache.set(cacheKey(provider, t), { providerIdentity: provider.cacheIdentity, timeMs: t, state });
     seeded++;
   }
   while (cache.size > GRID_NODE_LIMIT) {

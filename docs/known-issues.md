@@ -400,9 +400,7 @@ Regional sampling is an inspection-only nominal estimate, not mission visibility
 its mission handoff is fail-closed. Coverage between discrete rays and source frame assertions remain unverified.
 ERR companion uncertainty is never certified or propagated as a bound; legacy
 values are not confidence intervals. The analytical ephemeris is the only runtime
-provider, not DE441. Identity-less legacy analytical cache snapshots remain
-readable and the in-memory cache is time-keyed; any future provider must isolate
-both caches. Regional mission integration, validated uncertainty propagation,
+provider, not DE441. Identity-less legacy analytical snapshots remain readable only in the analytical namespace. Resident and persistent caches are now provider-identity scoped; any future provider still requires a complete identity and an independently tested interpolation bound. Regional mission integration, validated uncertainty propagation,
 DE441 runtime, and battery/vehicle removal remain incomplete. Real-provider
 checks on a stabilization commit do not validate regional terrain or ERR; see the
 [stabilization report](implementation-history/v2.1-stabilization-report.md).

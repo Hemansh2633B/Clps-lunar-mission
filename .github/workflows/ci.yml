@@ -201,6 +201,33 @@ jobs:
       - name: Compare publisher files and recorded repository hashes
         run: bash scripts/verify-pgda-source.sh
 
+  # Explicit opt-in only: download selected real LFS rasters for a registration
+  # and sample audit. This is not a validated uncertainty propagation model.
+  lfs-lola-audit:
+    name: Opt-in repository LFS LOLA paired audit
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Fetch selected LFS surface and RMS files (not kernels)
+        run: git lfs pull --include='data/regional-lola-5m/*/*_surf.tif,data/regional-lola-5m/*/*_toterr.tif' --exclude=''
+      - name: Check registration and paired samples
+        env:
+          CHANDRA_REPOSITORY_LOLA: ${{ github.workspace }}/data/regional-lola-5m
+          CHANDRA_REPOSITORY_LOLA_SITES: Site07,Site11,Site20,Site23
+        run: |
+          set +e
+          set -o pipefail
+          go test ./backend/terrain -run '^TestRepositoryLOLAPairedRMS$' -count=1 -v 2>&1 | tee /tmp/lfs-lola-audit.log
+          result=${PIPESTATUS[0]}
+          while IFS= read -r line; do echo "::notice title=LFS LOLA paired audit::$line"; done < /tmp/lfs-lola-audit.log
+          exit "$result"
+
   production-readonly:
     name: Opt-in production read-only HTTP checks
     if: github.event_name == 'workflow_dispatch'
