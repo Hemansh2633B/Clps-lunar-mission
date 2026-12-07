@@ -1,7 +1,19 @@
 import type { HorizonMask, RegionalHorizon } from './types';
+import { classifyFrame } from '../engine/lunarFrame';
 
 /** A sampled-only comparison, never a visibility result. Missing rays remain null. */
 export function regionalComparison(local: HorizonMask, regional: RegionalHorizon) {
+  const close = (a: number, b: number) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-6;
+  const longitudeDelta = ((regional.longitude - local.longitude + 540) % 360 + 360) % 360 - 180;
+  if (!close(local.latitude, regional.latitude) || !close(longitudeDelta, 0) || !close(local.eye_height_m, regional.eye_height_m)) {
+    throw new Error('Regional and local observer coordinates or eye height differ.');
+  }
+  const l = local.source, r = regional.source;
+  const lf = classifyFrame(l?.lunar_reference_frame), rf = classifyFrame(r?.lunar_reference_frame);
+  if (!l || !r || local.synthetic || l.synthetic || r.synthetic || !lf.recognized || !rf.recognized || lf.transform !== rf.transform ||
+      !close(l.lunar_radius_m, r.lunar_radius_m) || !close(l.elevation_reference_radius_m, r.elevation_reference_radius_m)) {
+    throw new Error('Regional and local source frame or datum is incompatible.');
+  }
   if (regional.rays.length !== local.azimuths_deg.length || regional.azimuth_step_deg !== local.azimuth_step_deg) throw new Error('Regional and local azimuth sampling differs.');
   return local.azimuths_deg.map((azimuth, i) => {
     const ray = regional.rays[i];
