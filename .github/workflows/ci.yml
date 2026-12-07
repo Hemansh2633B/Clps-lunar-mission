@@ -189,6 +189,18 @@ jobs:
           echo "::notice title=Live test outcomes::NASA: $NASA; NASA companion: $NASA_COMPANION; JPL: $JPL"
           test "$NASA" = success && test "$NASA_COMPANION" = success && test "$JPL" = success
 
+  # Explicitly opt-in: compares complete publisher-hosted files to repository
+  # bytes. A failed download or mismatch is never called authentication.
+  source-byte-verification:
+    name: Opt-in NASA LOLA source byte comparison
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compare publisher files and recorded repository hashes
+        run: bash scripts/verify-pgda-source.sh
+
   production-readonly:
     name: Opt-in production read-only HTTP checks
     if: github.event_name == 'workflow_dispatch'
