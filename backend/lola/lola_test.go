@@ -398,11 +398,11 @@ func TestLiveLOLACompanion(t *testing.T) {
 		x, y := left+width*frac[0]/3, top+height*frac[1]/3
 		z, zok, err := dem.File.Pixel(x, y)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("DEM pixel: %v", err)
 		}
 		e, eok, err := companion.File.Pixel(x, y)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("ERR pixel: %v", err)
 		}
 		if zok && eok {
 			z, e = dem.ToElevationM(z), companion.ToElevationM(e)
