@@ -232,7 +232,9 @@ export default function App() {
     setSites((prev) => [...prev, s]);
     setSelectedId(s.id);
     setTerrainView(false);
-    notify(input.horizon.synthetic
+    notify(input.regional
+      ? 'Regional inspection attached — mission visibility is blocked because continuous coverage and uncertainty are not validated'
+      : input.horizon.synthetic
       ? 'Synthetic demo horizon sent to mission planner — not real lunar data'
       : `DEM horizon preserved + rotated to IAU 2015 · frame ${s.terrain.sourceFrame ?? 'unspecified'} ${s.terrain.frameVerified ? '(verified; residual disclosed)' : '(UNVERIFIED — blocked from mission visibility)'}`);
   }, [notify]);

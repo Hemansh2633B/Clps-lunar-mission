@@ -23,7 +23,7 @@ import { download, toCSV } from '../utils/export';
 import { LimitationsPanel } from './LimitationsPanel';
 import type { CustomSiteInput } from './Modals';
 
-export type TerrainSiteInput = CustomSiteInput & { horizon: HorizonMask; slope?: { slopeDeg: number; aspectDeg: number; spacingM: number; provenance: string } };
+export type TerrainSiteInput = CustomSiteInput & { horizon: HorizonMask; regional?: RegionalHorizon; slope?: { slopeDeg: number; aspectDeg: number; spacingM: number; provenance: string } };
 
 interface Props {
   site: LandingSite;
@@ -512,6 +512,7 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
         azimuth_step_deg: horizon.azimuth_step_deg, dataset_id: datasetParam(regionalDatasetId || data.source.dataset_id || CONFIGURED_DATASET),
       });
       // Validate alignment before showing any combined sampled values.
+      if (!Number.isFinite(result.observer_elevation_m) || Math.abs(result.observer_elevation_m - data.landing_elevation_m) > 1e-6) throw new Error('Regional observer elevation differs from the local terrain observer.');
       regionalComparison(horizon, result);
       if (seq === regionalSeq.current) setRegional(result);
     } catch (err) {
@@ -558,8 +559,8 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
     notify('DEM horizon mask exported');
   }, [horizon, notify]);
 
-  const sendToMission = useCallback(() => {
-    if (!data || !horizon || horizonImportBlocked(horizon)) return;
+  const sendToMission = useCallback((includeRegional: boolean) => {
+    if (!data || !horizon || horizonImportBlocked(horizon) || (includeRegional && !regional)) return;
     const slope = !data.synthetic && data.mode === 'real' ? slopeAtLandingPoint(data) : null;
     onCreateSite({
       name: `${horizon.synthetic ? 'Demo' : 'DEM'} ${data.latitude.toFixed(2)}° ${data.longitude.toFixed(1)}°`,
@@ -568,16 +569,17 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
       elevationM: data.landing_elevation_m,
       preset: 'flat',
       horizon,
+      ...(includeRegional && regional ? { regional } : {}),
       ...(slope ? {
         slope: {
           slopeDeg: slope.slopeDeg,
           aspectDeg: slope.aspectDeg,
           spacingM: slope.spacingM,
-          provenance: `Horn 3×3 from the same validated DEM subset (${data.source.dataset_id ?? data.source.filename}); centre-window search offset ${slope.offsetCells.join(',')} cells.`,
+          provenance: `Horn 3×3 from the same DEM subset (${data.source.dataset_id ?? data.source.filename}); centre-window search offset ${slope.offsetCells.join(',')} cells.`,
         },
       } : {}),
     });
-  }, [data, horizon, onCreateSite]);
+  }, [data, horizon, regional, onCreateSite]);
 
   useEffect(() => {
     const ctx = ctxRef.current;
@@ -618,13 +620,14 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
   const eyeError = !Number.isFinite(eyeHeight) || eyeHeight < 0 || eyeHeight > 50 ? 'Eye height must be 0–50 m.' : null;
 
   const acquiredCount = datasets?.datasets.filter((d) => d.kind === 'acquired' && d.ready).length ?? 0;
+  const curatedCount = datasets?.datasets.filter((d) => d.kind === 'curated' && d.ready).length ?? 0;
 
   return (
     <section className="panel terrain-lab" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <div className="panel-header">
         <span className="panel-title"><Box size={13} /> Terrain Lab · 3D DEM inspector</span>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className={`chip ${backendOnline ? 'nominal' : 'solar'}`} data-testid="terrain-backend-chip">{backendOnline ? (backend?.dem_ready ? 'DEM ready' : acquiredCount > 0 ? `API online · ${acquiredCount} acquired` : 'API online · no DEM') : 'API offline · demo only'}</span>
+          <span className={`chip ${backendOnline ? 'nominal' : 'solar'}`} data-testid="terrain-backend-chip">{backendOnline ? (backend?.dem_ready ? 'DEM ready' : acquiredCount > 0 ? `API online · ${acquiredCount} acquired` : curatedCount > 0 ? `API online · ${curatedCount} curated` : 'API online · no DEM') : 'API offline · demo only'}</span>
           <span className={`chip ${data?.synthetic ? 'solar' : 'earth'}`}>{data ? (data.synthetic ? 'Synthetic demo' : 'Real DEM') : 'No model'}</span>
         </div>
       </div>
@@ -734,7 +737,7 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
                 <div style={{ fontSize: 9, color: 'var(--dim)', marginTop: 2 }}>Horizon radius {horizon.horizon_radius_km.toFixed(3)} km · edge inset {horizon.edge_inset_m.toFixed(1)} m · step {horizon.sampling_step_m.toFixed(1)} m</div>
                 <div style={{ display: 'flex', gap: 4, marginTop: 6 }}>
                   <button className="btn sm" onClick={exportHorizon}><Download size={11} /> CSV</button>
-                  <button className="btn sm primary" disabled={!!importBlock} onClick={sendToMission}>Use in mission</button>
+                  <button className="btn sm primary" disabled={!!importBlock} onClick={() => sendToMission(false)}>Use in mission</button>
                 </div>
                 {importBlock && <div role="alert" style={{ fontSize: 9, color: 'var(--blocked)', marginTop: 6, lineHeight: 1.4 }}>{importBlock}</div>}
                 {horizon.synthetic && <div style={{ fontSize: 9, color: 'var(--solar)', marginTop: 6, lineHeight: 1.4 }}>Synthetic demo mask — importing it creates a clearly labeled demo site, not a real DEM site.</div>}
@@ -745,7 +748,7 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
 
           <div aria-label="Regional terrain horizon">
             <div className="panel-title" style={{ marginBottom: 6 }}><Layers size={12} /> Regional sampled horizon</div>
-            <p style={{ fontSize: 10, color: 'var(--dim)', lineHeight: 1.45 }}>Uses an existing, separately selected DEM. Regional sampling is nominal only; gaps and unresolved terrain remain unknown. It does not update mission visibility.</p>
+            <p style={{ fontSize: 10, color: 'var(--dim)', lineHeight: 1.45 }}>Uses an existing, separately selected DEM. Regional sampling is nominal only; gaps and unresolved terrain remain unknown. You can attach the inspection to a mission site, but mission conclusions will be blocked until coverage and uncertainty are validated.</p>
             <div className="field"><label htmlFor="regional-dataset">Regional DEM</label>
               <select id="regional-dataset" className="input" value={regionalDatasetId} onChange={e => { clearRegional(); setRegionalDatasetId(e.target.value); }}>
                 <option value="">Same dataset as local DEM</option>
@@ -764,6 +767,7 @@ export function TerrainLab({ site, timeMs, mode, onCreateSite, notify }: Props) 
               <div style={{ display: 'flex', gap: 4, marginTop: 6 }}>
                 <button className="btn sm" onClick={() => exportRegional('json')}>Regional JSON</button>
                 <button className="btn sm" onClick={() => exportRegional('csv')}>Regional CSV</button>
+                <button className="btn sm" onClick={() => sendToMission(true)}>Attach regional inspection to mission</button>
               </div>
               <details><summary>Inspect sampled local / regional values</summary>
                 <div style={{ maxHeight: 180, overflow: 'auto' }}><table><thead><tr><th>Az °</th><th>Local °</th><th>Regional °</th><th>Sampled max °</th><th>Samples</th></tr></thead><tbody>{regionalRows.map(row => <tr key={row.azimuth}><td>{row.azimuth}</td><td>{row.localDeg.toFixed(3)}</td><td>{row.regionalDeg?.toFixed(3) ?? '—'}</td><td>{row.sampledMaxDeg?.toFixed(3) ?? '—'}</td><td>{row.validSamples}/{row.totalSamples}</td></tr>)}</tbody></table></div>

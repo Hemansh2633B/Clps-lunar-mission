@@ -355,6 +355,72 @@ func TestLiveLOLA(t *testing.T) {
 	t.Logf("live subset: window %v, %d bytes, sha256 %s", sub.Plan.Window, len(sub.TIFF), sub.SHA256)
 }
 
+// TestLiveLOLACompanion inspects a small number of genuine NASA COG samples.
+// It checks registration, not whether RMS error is a guaranteed bound.
+func TestLiveLOLACompanion(t *testing.T) {
+	if os.Getenv("CHANDRA_LIVE_TESTS") != "1" {
+		t.Skip("live NASA companion check; set CHANDRA_LIVE_TESTS=1")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+	defer cancel()
+	mainProduct := LDEM80S20M
+	mainProduct.ErrURL = ""
+	dem, _, err := OpenRemote(ctx, Options{Product: mainProduct})
+	if err != nil {
+		t.Fatalf("DEM open: %v", err)
+	}
+	defer dem.Close()
+	errProduct := mainProduct
+	errProduct.ID = "lola-live-err-diagnostic"
+	errProduct.URL = LDEM80S20M.ErrURL
+	companion, _, err := OpenRemote(ctx, Options{Product: errProduct})
+	if err != nil {
+		t.Fatalf("ERR open: %v", err)
+	}
+	defer companion.Close()
+	t.Logf("DEM dimensions=%dx%d transform=%v no_data=%t:%v scale=%v offset=%v", dem.File.Width, dem.File.Height, dem.GT, dem.File.HasNoData, dem.File.NoData, dem.File.Scale, dem.File.Offset)
+	t.Logf("ERR dimensions=%dx%d transform=%v no_data=%t:%v scale=%v offset=%v", companion.File.Width, companion.File.Height, companion.GT, companion.File.HasNoData, companion.File.NoData, companion.File.Scale, companion.File.Offset)
+	if dem.File.Width != companion.File.Width || dem.File.Height != companion.File.Height {
+		t.Fatal("companion dimensions differ")
+	}
+	for i := range dem.GT {
+		if math.Abs(dem.GT[i]-companion.GT[i]) > 1e-9 {
+			t.Fatalf("companion transform differs: component %d", i)
+		}
+	}
+	plan, err := PlanSubset(dem, -89.5, 45, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, top, width, height := plan.Window[0], plan.Window[1], plan.Window[2], plan.Window[3]
+	valid := 0
+	for _, frac := range [][2]int{{1, 1}, {1, 2}, {2, 1}, {2, 2}} {
+		x, y := left+width*frac[0]/3, top+height*frac[1]/3
+		z, zok, err := dem.File.Pixel(x, y)
+		if err != nil {
+			t.Fatalf("DEM pixel: %v", err)
+		}
+		e, eok, err := companion.File.Pixel(x, y)
+		if err != nil {
+			t.Fatalf("ERR pixel: %v", err)
+		}
+		if zok && eok {
+			z, e = dem.ToElevationM(z), companion.ToElevationM(e)
+			if math.IsNaN(z) || math.IsInf(z, 0) || math.IsNaN(e) || math.IsInf(e, 0) || e < 0 {
+				t.Fatal("non-finite or negative ERR sample")
+			}
+			valid++
+			t.Logf("pixel (%d,%d): DEM_m=%g ERR_m=%g (RMS estimate, not hard bound)", x, y, z, e)
+		} else {
+			t.Logf("pixel (%d,%d): unavailable DEM=%t ERR=%t", x, y, zok, eok)
+		}
+	}
+	if valid == 0 {
+		t.Fatal("no valid paired samples")
+	}
+	t.Log("Matching grids and sampled values do not certify uncertainty or continuous terrain coverage.")
+}
+
 func fmtSscanf(s string, a, b *int) (int, error) {
 	var x, y int
 	n := 0
@@ -747,7 +813,26 @@ func TestExtractDoesNotPropagateUnverifiedUncertainty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
+	// Even forged legacy metadata or caller-supplied transfer data cannot turn
+	// this unvalidated companion into a certified bound.
+	d.Info.Provenance["err_certified"] = true
+	assumptions := lolaAssumptions()
+	assumptions["vertical_uncertainty_m"] = 3.0
+	assumptions["vertical_uncertainty_certified"] = true
+	sub, err = Extract(d, plan, Product{ID: "test-err", URL: mainSrv.URL + "/data/LDEM_TEST.TIF", ErrURL: errSrv.URL + "/ERR.tif", Assumptions: assumptions}, fixed, map[string]any{"err_certified": true, "vertical_uncertainty_m": 5.0, "vertical_uncertainty_certified": true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	prov := sub.Config["subset_provenance"].(map[string]any)
+	if prov["err_certified"] != false {
+		t.Fatalf("legacy certification accepted: %v", prov)
+	}
+	if _, ok := sub.Config["vertical_uncertainty_m"]; ok {
+		t.Fatalf("unverified bound in config: %v", sub.Config)
+	}
+	if _, ok := prov["vertical_uncertainty_certified"]; ok {
+		t.Fatalf("unverified certification in provenance: %v", prov)
+	}
 	if _, ok := prov["vertical_uncertainty_m"]; ok {
 		t.Fatalf("unverified uncertainty propagated: %v", prov)
 	}

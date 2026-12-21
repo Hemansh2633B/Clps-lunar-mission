@@ -19,6 +19,9 @@ export interface ProvenanceInfo {
 /** Derive the honest provenance state from the ACTUAL terrain + frame metadata. */
 export function provenanceOf(site: LandingSite): ProvenanceInfo {
   const t = site.terrain;
+  if (t.analysisScale === 'regional' || t.regionalInspection) {
+    return { state: 'INCOMPLETE COVERAGE', color: '#c4842a', bg: '#fdf0d5', blurb: 'Regional terrain samples are attached for inspection; continuous coverage and uncertainty are not validated. Mission visibility is blocked.' };
+  }
   if (t.synthetic) {
     return { state: 'SYNTHETIC DEMO', color: '#8a5a16', bg: '#f6ecd6', blurb: 'Procedural terrain for interface exploration. Not real lunar data; never a scientific result.' };
   }
@@ -80,6 +83,7 @@ export function ProvenanceIndicator({ site, summary, compact }: Props) {
   rows.push(['Source file', t.sourceFile ?? '—']);
   rows.push(['Azimuth resolution', `${t.resolutionDeg}° bins${t.effectiveResolutionM ? ` · ~${t.effectiveResolutionM.toFixed(0)} m grid` : ''}`]);
   if (t.radiusKm != null) rows.push(['Analysis radius', `${t.radiusKm} km${t.horizonRadiusKm ? ` (horizon ${t.horizonRadiusKm} km)` : ''} · ${t.analysisScale ?? 'local'}`]);
+  if (t.regionalInspection) rows.push(['Regional inspection', `${t.regionalInspection.source.dataset_id ?? t.regionalInspection.source.filename} · ${(t.regionalInspection.start_m / 1000).toFixed(2)}–${(t.regionalInspection.end_m / 1000).toFixed(2)} km · ${t.regionalInspection.step_m} m samples · INCOMPLETE COVERAGE`]);
   if (t.coveragePercent != null) rows.push(['Ray coverage', `${t.coveragePercent.toFixed(1)}%`]);
   rows.push(['Vertical uncertainty', t.verticalUncertaintyM != null ? `${t.verticalUncertaintyM} m (legacy value; not a validated bound)` : 'not certified by source metadata']);
   rows.push(['Angular uncertainty', `±${t.uncertaintyDeg}° (azimuth sampling half-width, not vertical accuracy)`]);

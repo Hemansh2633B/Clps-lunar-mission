@@ -251,6 +251,12 @@ describe('provenance carried from the backend into exports', () => {
     expect(describeSourceProvenance(mask({ provenance: { product_id: 'x'.repeat(5000), source_url: 42 } }))).toBeUndefined();
   });
 
+  it('carries a repository crop citation and source-verification limitation', () => {
+    const text = describeSourceProvenance(mask({ provenance: { subset_provenance: { citation: 'Barker et al. (2021), doi:10.1016/j.pss.2020.105119', source_authentication: 'Source bytes not independently authenticated' } } }));
+    expect(text).toContain('citation Barker et al. (2021)');
+    expect(text).toContain('Source bytes not independently authenticated');
+  });
+
   it('stores it on the imported terrain profile and in the 2.1.0 report', async () => {
     const profile = terrainProfileFromHorizon(acquired);
     expect(profile.sourceProvenance).toContain('lola-ldem-80s-20mpp-adj');

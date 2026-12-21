@@ -579,8 +579,15 @@ func TestAcquireWorkflowEndToEnd(t *testing.T) {
 	}
 	// 3) the dataset is listed, inspectable and drives terrain + horizon with provenance attached
 	_, listed := call(h, "GET", "/api/datasets", nil, "")
-	if n := len(listed["datasets"].([]any)); n != 2 {
-		t.Fatalf("%d datasets listed", n)
+	foundAcquired := false
+	for _, entry := range listed["datasets"].([]any) {
+		dataset := entry.(map[string]any)
+		if dataset["id"] == id && dataset["kind"] == "acquired" && dataset["ready"] == true {
+			foundAcquired = true
+		}
+	}
+	if !foundAcquired {
+		t.Fatalf("acquired dataset not listed: %v", listed)
 	}
 	rec, meta := call(h, "GET", "/api/terrain/metadata?dataset_id="+id, nil, "")
 	if rec.Code != 200 || meta["raster"].(map[string]any)["width"].(float64) != 292 {
@@ -845,5 +852,40 @@ func TestCuratedDatasetIsReadOnlyAndListed(t *testing.T) {
 	rec, body = call(h, "GET", "/api/terrain/metadata?dataset_id=curated-math", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("curated metadata: %d %v", rec.Code, body)
+	}
+}
+
+// Repository-derived crops are local planning data, not independent scientific validation.
+func TestEmbeddedLolaCrops(t *testing.T) {
+	h := New(Options{Logger: quiet(), Store: &store.Local{Root: t.TempDir()}})
+	for _, c := range []struct {
+		id       string
+		lat, lon float64
+	}{
+		{"curated-pgda-site01-local", -89.5, 222},
+		{"curated-pgda-site04-local", -89.7668, 188.13},
+	} {
+		t.Run(c.id, func(t *testing.T) {
+			rec, meta := call(h, "GET", "/api/terrain/metadata?dataset_id="+c.id, nil, "")
+			if rec.Code != 200 {
+				t.Fatalf("metadata: %d %v", rec.Code, meta)
+			}
+			source := meta["source"].(map[string]any)
+			if source["synthetic"] != false || source["dataset_id"] != c.id {
+				t.Fatalf("source: %v", source)
+			}
+			rec, terrainResult := call(h, "POST", "/api/terrain", map[string]any{"dataset_id": c.id, "latitude": c.lat, "longitude": c.lon, "radius_km": 0.5, "quality": "low", "mode": "real"}, "")
+			if rec.Code != 200 || terrainResult["synthetic"] != false {
+				t.Fatalf("terrain: %d %v", rec.Code, terrainResult)
+			}
+			rec, horizon := call(h, "POST", "/api/horizon", map[string]any{"dataset_id": c.id, "latitude": c.lat, "longitude": c.lon, "radius_km": 0.5, "quality": "low", "az_step_deg": 10}, "")
+			if rec.Code != 200 || horizon["synthetic"] != false || horizon["source"].(map[string]any)["dataset_id"] != c.id {
+				t.Fatalf("horizon: %d %v", rec.Code, horizon)
+			}
+			rec, _ = call(h, "POST", "/api/terrain", map[string]any{"dataset_id": c.id, "latitude": -80.0, "longitude": 0.0, "radius_km": 0.5, "quality": "low", "mode": "real"}, "")
+			if rec.Code == 200 {
+				t.Fatal("out-of-coverage terrain was accepted")
+			}
+		})
 	}
 }

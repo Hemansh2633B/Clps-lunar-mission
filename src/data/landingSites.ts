@@ -1,7 +1,7 @@
 import type { LandingSite, TerrainFeature, TerrainProfile } from '../types/mission';
 import type { HorizonMask } from '../terrain/types';
 import { buildTerrainProfile, flatProfile } from '../engine/horizonPhysics';
-import { terrainProfileFromHorizon } from '../terrain/missionProfile';
+import { terrainProfileFromHorizon, terrainProfileWithRegionalInspection } from '../terrain/missionProfile';
 import { classifyFrame, convertSite } from '../engine/lunarFrame';
 import { wrap360 } from '../engine/constants';
 import { BUILT_IN_REGIONS, sideOfCoordinates, type RegionEntry } from './lunarRegions';
@@ -518,13 +518,21 @@ export function makeCustomSite(input: {
   terrainLabel?: string;
   sourceFrame?: string;
   horizon?: HorizonMask;
+  regional?: import('../terrain/types').RegionalHorizon;
   /** Measured/derived local slope (from the same DEM as the horizon), if available. */
   slope?: { slopeDeg: number; aspectDeg: number; spacingM?: number; provenance?: string };
 }): LandingSite {
   if (!Number.isFinite(input.latitude) || input.latitude < -90 || input.latitude > 90) throw new RangeError('Latitude must be finite and within −90°…90° (planetocentric).');
   if (!Number.isFinite(input.longitude) || input.longitude < -180 || input.longitude > 360) throw new RangeError('Longitude must be finite and within −180°…360° east-positive.');
   if (!Number.isFinite(input.elevationM) || input.elevationM < -20_000 || input.elevationM > 100_000) throw new RangeError('Elevation must be finite and within −20,000…100,000 m relative to the lunar reference sphere.');
-  const terrain = input.horizon ? terrainProfileFromHorizon(input.horizon) : customTerrain(input.preset, input.sectors);
+  if (input.regional && !input.horizon) throw new Error('Regional inspection requires its local horizon.');
+  if (input.regional && input.horizon && (Math.abs(input.latitude - input.horizon.latitude) > 1e-6 ||
+      Math.abs(((input.longitude - input.horizon.longitude + 540) % 360 + 360) % 360 - 180) > 1e-6)) {
+    throw new Error('Mission coordinates differ from the regional observer.');
+  }
+  const terrain = input.horizon
+    ? input.regional ? terrainProfileWithRegionalInspection(input.horizon, input.regional, input.elevationM) : terrainProfileFromHorizon(input.horizon)
+    : customTerrain(input.preset, input.sectors);
   if (input.terrainLabel) terrain.label = input.terrainLabel;
   if (input.sourceFrame) terrain.sourceFrame = input.sourceFrame;
   if (!input.horizon && input.terrainLabel) terrain.uncertaintyDeg = 1.5;

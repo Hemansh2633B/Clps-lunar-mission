@@ -52,5 +52,10 @@ try {
   assert(invalid.status() === 400, 'unknown source frame must be blocked');
   await page.setViewportSize({ width: 390, height: 844 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'mobile page must not overflow');
-  console.log('REGIONAL BROWSER TEST PASSED — synthetic mathematical GeoTIFF, local + regional sampled inspection, desktop/mobile.');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await panel.getByRole('button', { name: 'Attach regional inspection to mission' }).click();
+  await page.getByText('Incomplete coverage — analysis blocked').first().waitFor();
+  assert(/Regional sampled terrain does not establish continuous coverage/.test(await page.locator('body').innerText()), 'regional mission scenario must stay blocked');
+  assert(/regional inspection/i.test(await page.locator('body').innerText()), 'attached inspection is disclosed');
+  console.log('REGIONAL BROWSER TEST PASSED — synthetic mathematical GeoTIFF, local + regional sampled inspection, blocked mission handoff, desktop/mobile.');
 } finally { await browser.close(); }

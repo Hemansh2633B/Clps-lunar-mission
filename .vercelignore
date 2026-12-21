@@ -8,6 +8,7 @@
 /node_modules
 /dist
 /data
+/chandra-data
 /screenshots
 /tests
 /docs

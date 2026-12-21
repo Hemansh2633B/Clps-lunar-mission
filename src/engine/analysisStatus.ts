@@ -17,6 +17,17 @@ import { frameIntervalValidated, FRAME_VALIDATED_RANGE_LABEL } from './lunarFram
 export function assessTerrainEligibility(site: LandingSite, startMs: number, endMs: number): AnalysisAssessment {
   const t = site.terrain;
 
+  // Regional sampled rays do not establish the terrain between samples or a
+  // validated height bound. Never silently calculate a local-only result for a
+  // site that explicitly requests a regional assessment, even if all samples exist.
+  if (t.analysisScale === 'regional' || t.regionalInspection) {
+    return {
+      status: 'INCOMPLETE_COVERAGE', quantitativeEligible: false, demoEligible: false,
+      reason: 'Regional sampled terrain does not establish continuous coverage or validated uncertainty. Mission visibility and scores are blocked; attached samples are inspection only.',
+      resolution: 'Use the local-only horizon for a clearly limited local analysis, or wait for independently validated regional coverage and uncertainty propagation.',
+    };
+  }
+
   if (t.synthetic) {
     return {
       status: 'SYNTHETIC_DEMO', quantitativeEligible: false, demoEligible: true, dataConfidence: 'synthetic',
@@ -42,7 +53,7 @@ export function assessTerrainEligibility(site: LandingSite, startMs: number, end
       resolution: 'Confirm the DEM is MOON_ME / MOON_PA (DE421) or IAU 2015 Moon and re-import it, or view it in Terrain Lab without quantitative use.',
     };
   }
-  if ((t.coveragePercent ?? 100) < 100 || t.elevations.some((h) => h <= -89.9)) {
+  if ((t.coveragePercent !== undefined && (!Number.isFinite(t.coveragePercent) || t.coveragePercent !== 100)) || t.elevations.length === 0 || t.elevations.some((h) => !Number.isFinite(h) || h <= -89.9 || h > 90)) {
     return {
       status: 'INCOMPLETE_COVERAGE', quantitativeEligible: false, demoEligible: false,
       reason: `The DEM horizon has incomplete ray coverage (${(t.coveragePercent ?? 0).toFixed(1)}%) or NoData rays. A complete horizon is required for quantitative visibility.`,

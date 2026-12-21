@@ -202,11 +202,11 @@ npm run test:datahub   # Lunar Data Hub + imagery + CSP (browser)
 npm run vercel:check # Vercel configuration (add -- --build to build and execute the function locally)
 ```
 
-Current local totals on this branch: **446 unit tests across 45 files**
-(`npm test`), 9 Go package suites (`npm run test:go`), both `test:geometry`
-and `test:parity` green, and the four browser suites green (planner console,
-export personas A–E, Data Hub's 19 checks, story briefing). Every figure above
-was produced by running the command, not estimated.
+The 2026-12-06 stabilization run passed **460 Vitest tests across 48 files**;
+see the [draft stabilization report](docs/implementation-history/v2.1-stabilization-report.md)
+for command-level evidence, CI status, and limitations. This is not release or
+scientific acceptance. Application version `2.1.0-draft.0` and report schema
+`2.1.0` are separate identifiers.
 
 Browser E2E suites need the full stack running (`npm run dev:full`) in another
 terminal:
@@ -409,6 +409,21 @@ used for scientific/educational visualization; asset provenance is recorded in
 > **Regional inspection (work in progress):** Terrain Lab can sample a
 > configured regional DEM along bounded geodesic rays and compare the sampled
 > maxima with the local mask. Missing samples remain missing. This is not a
-> complete regional visibility model and does not change mission results; no
-> regional source is bundled or newly verified. See
+> complete regional visibility model. An inspection can be attached to a mission
+> site, where visibility, scores, and mission exports are blocked until coverage
+> and uncertainty are validated. The bundled small LOLA crops are not a regional
+> coverage product. See
 > [multiscale terrain](docs/architecture/multiscale-terrain.md).
+
+
+### Repository-supplied lunar data
+
+The draft includes two small, read-only LOLA 5 m surface crops derived from
+repository Site01 and Site04 files. Select a curated dataset in Terrain Lab and
+use the displayed crop centre with a small radius; terrain outside it is unknown.
+The original filenames and metadata match [NASA PGDA product 78](https://pgda.gsfc.nasa.gov/products/78),
+and full publisher-hosted surface files matched the repository source bytes by
+SHA-256. This is not scientific validation. Cite Barker et al. (2021), *Planetary and Space Science* 203, 105119,
+[doi:10.1016/j.pss.2020.105119](https://doi.org/10.1016/j.pss.2020.105119).
+See [data provenance and limitations](docs/verification/repository-lunar-data.md).
+The NAC files are footprint metadata, not terrain DEMs; ERR/RMS is not a hard bound.

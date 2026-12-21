@@ -6,8 +6,7 @@
  *   - blending azimuth angles instead of direction vectors wraps badly near 0/360°;
  *   - blending all three body-frame vectors leaves the frame non-orthogonal, which
  *     shows up as a site-position error even when the directions look fine;
- *   - ignoring the 30-minute node rounding for the *first* node would shear the line
- *     segment by up to half a step;
+ *   - choosing a nearest rather than a floor node causes extrapolation after the midpoint;
  *   - interpolating the topocentric vector instead of the geocentric one would hide
  *     a site-independent test but break on a different site.
  */
@@ -15,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { computeEphemeris } from '../src/engine/ephemeris';
 import {
   GRID_MAX_INTERPOLATION_ERROR_DEG, GRID_NODE_LIMIT, GRID_STEP_MS,
-  _gridStats, _resetGrid, directionSeparationDeg, ephemerisAt, geocentricStateAt,
+  _gridStats, _resetGrid, _gridEntries, directionSeparationDeg, ephemerisAt, geocentricStateAt,
 } from '../src/engine/ephemerisGrid';
 import { siteById } from '../src/data/landingSites';
 import { dot } from '../src/engine/vectors';
@@ -66,6 +65,16 @@ describe('30-minute ephemeris grid', () => {
       expect(viaGrid.earth.azimuthDeg).toBeCloseTo(exact.earth.azimuthDeg, 10);
       expect(viaGrid.earth.elevationDeg).toBeCloseTo(exact.earth.elevationDeg, 10);
       expect(viaGrid.subsolarLatitudeDeg).toBeCloseTo(exact.subsolarLatitudeDeg, 10);
+    }
+  });
+
+  it('brackets epochs on both sides of the midpoint, including before 1970', () => {
+    for (const t0 of [START, -GRID_STEP_MS]) {
+      for (const fraction of [0.01, 0.49, 0.5, 0.51, 0.99]) {
+        _resetGrid();
+        geocentricStateAt(t0 + fraction * GRID_STEP_MS);
+        expect(_gridEntries().map(([t]) => t).sort((a, b) => a - b)).toEqual([t0, t0 + GRID_STEP_MS]);
+      }
     }
   });
 

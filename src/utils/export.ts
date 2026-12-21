@@ -84,6 +84,7 @@ export function toCSV(rows: Record<string, unknown>[]): string {
  * This disclosure keeps reports consistent with the "Local horizon" UI label.
  */
 export function localHorizonDisclosure(t: LandingSite['terrain']): string {
+  if (t.analysisScale === 'regional' || t.regionalInspection) return 'REGIONAL SAMPLED INSPECTION — local and regional evidence are retained separately; sampled rays do not establish continuous coverage or validated uncertainty. Mission conclusions are blocked.';
   const reach = t.horizonRadiusKm ?? t.radiusKm;
   const reachNote = reach != null ? ` (horizon reach ~${reach} km)` : '';
   if (t.kind === 'dem' && !t.synthetic) {
@@ -101,6 +102,7 @@ export function localHorizonDisclosure(t: LandingSite['terrain']): string {
  */
 export function terrainDisclosure(site: LandingSite, analysis: AnalysisAssessment | null): string {
   const t = site.terrain;
+  if (t.analysisScale === 'regional' || t.regionalInspection) return 'Regional sampled inspection is attached; continuous coverage and uncertainty are unvalidated, so quantitative mission conclusions are blocked.';
   if (t.synthetic) {
     return 'Terrain: synthetic demo horizon — procedural demonstration data, NOT real lunar data. Calculated demonstration only, never a scientific result.';
   }
@@ -496,7 +498,8 @@ export async function missionReportJSON(site: LandingSite, config: MissionConfig
       coveragePercent: t.coveragePercent ?? null,
       verticalUncertaintyM: t.verticalUncertaintyM ?? null,
       analysisScale: t.analysisScale ?? 'local',
-      horizonScale: 'LOCAL HORIZON',
+      horizonScale: t.analysisScale === 'regional' || t.regionalInspection ? 'REGIONAL SAMPLED INSPECTION' : 'LOCAL HORIZON',
+      regionalInspection: t.regionalInspection ?? null,
       horizonScaleNote: localHorizonDisclosure(t),
       angularUncertaintyDeg: t.uncertaintyDeg,
     },
@@ -533,14 +536,14 @@ export async function missionReportJSON(site: LandingSite, config: MissionConfig
     analysisFingerprint: fingerprint,
     analysisFingerprintShort: fingerprint ? shortFingerprint(fingerprint) : null,
     fingerprintMethod: 'SHA-256 over the canonical simulation key (full-precision site + terrain identity + millisecond UTC window + effective config; no rounding); CSV rows repeat the leading 16 hex characters.',
-    disclaimer: `Ephemeris: astronomy-engine + IAU 2015 Moon rotation. ${disclosure} Horizon: LOCAL (landing-centered), not a regional distant-horizon model. Power: idealized cosine model with system derate. Geometric center-of-disk LOS (not an RF link budget); no atmospheric refraction. Feasibility score is an application-defined heuristic, not a NASA methodology. Data confidence: ${conf}.`,
+    disclaimer: `Ephemeris: astronomy-engine + IAU 2015 Moon rotation. ${disclosure} ${t.analysisScale === 'regional' || t.regionalInspection ? localHorizonDisclosure(t) : 'Horizon: LOCAL (landing-centered), not a regional distant-horizon model.'} Power: idealized cosine model with system derate. Geometric center-of-disk LOS (not an RF link budget); no atmospheric refraction. Feasibility score is an application-defined heuristic, not a NASA methodology. Data confidence: ${conf}.`,
     site,
     config: effectiveConfig,
     effectiveConfig,
     requestedConfig: config,
     configWasClamped: clampedFields.length > 0,
     clampedFields,
-    current: { ...current, mjd: mjd(current.timeMs) },
+    current: (t.analysisScale === 'regional' || t.regionalInspection) ? null : { ...current, mjd: mjd(current.timeMs) },
     summary: sim?.summary ?? null,
     events: sim?.events ?? [],
     energyHistory: sim?.energyHistory ?? null,
@@ -660,6 +663,7 @@ export async function energyHistoryCSV(sim: SimulationResult, fingerprint: strin
 }
 
 export async function horizonCSV(site: LandingSite, current: EvaluatedSample, sim: SimulationResult, fingerprint: string): Promise<string> {
+  if (site.terrain.analysisScale === 'regional' || site.terrain.regionalInspection) throw new Error('Regional inspection has incomplete coverage; horizon clearance export is blocked.');
   const step = site.terrain.kind === 'dem' ? site.terrain.resolutionDeg : 5;
   const prov = provenanceRow(sim, fingerprint);
   return toCSV(horizonTable(site, current, step).map((r) => ({
@@ -924,7 +928,8 @@ export async function comparisonJSON(rows: ComparisonRow[]): Promise<string> {
         frameTransform: r.site.terrain.frameTransform ?? null,
         frameResidualDeg: r.site.terrain.frameResidualDeg ?? null,
         validatedEpochRange: (r.site.terrain.frameTransform === 'me' || r.site.terrain.frameTransform === 'pa') ? FRAME_VALIDATED_RANGE_LABEL : null,
-        horizonScale: 'LOCAL HORIZON',
+        horizonScale: r.site.terrain.analysisScale === 'regional' || r.site.terrain.regionalInspection ? 'REGIONAL SAMPLED INSPECTION' : 'LOCAL HORIZON',
+        regionalInspection: r.site.terrain.regionalInspection ?? null,
         disclosure: terrainDisclosure(r.site, r.sim?.analysis ?? null),
       } : null,
       summary: r.summary,

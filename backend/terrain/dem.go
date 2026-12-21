@@ -35,10 +35,8 @@ type SourceInfo struct {
 	// Additive provenance (v1.12): never invented — absent when unknown.
 	DatasetID  string         `json:"dataset_id,omitempty"`
 	Provenance map[string]any `json:"provenance,omitempty"`
-	// VerticalUncertaintyM is the maximum per-cell height-error (m) from the
-	// LDEM_*_ERR companion grid over the acquired subset, certified only when
-	// the companion passed frame/datum validation against the DEM. Absent (0)
-	// when no companion grid was certified.
+	// VerticalUncertaintyM may contain a legacy unverified value. It is not a
+	// hard bound or confidence interval and is never certified by this version.
 	VerticalUncertaintyM         float64 `json:"vertical_uncertainty_m,omitempty"`
 	VerticalUncertaintyCertified bool    `json:"vertical_uncertainty_certified,omitempty"`
 }
@@ -157,8 +155,7 @@ func Inspect(f *geotiff.File, options map[string]any, name string) (*DEM, error)
 	if math.Abs(crs.PrimeMeridianDeg) > 1e-10 {
 		return nil, Errorf("This version requires a zero lunar reference meridian. Verify and convert this CRS first.")
 	}
-	// Vertical uncertainty (per-cell height error from LDEM_*_ERR companion).
-	// Certified only when the companion grid passed frame/datum validation.
+	// Preserve legacy values for compatibility; do not certify them.
 	var verticalUncertaintyM float64
 	if v, present := options["vertical_uncertainty_m"]; present && v != nil {
 		if vu, ok := toFloat(v); ok {

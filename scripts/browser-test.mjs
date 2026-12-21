@@ -291,14 +291,20 @@ try {
   assert(await page.locator('text=Synthetic demo samples').count() > 0, 'imported synthetic horizon stays labeled');
   await shot(page, '07-dem-horizon-site');
 
-  // Real mode never silently falls back when no DEM is configured.
+  // Real mode must fail visibly outside a selected crop, never silently
+  // replacing missing coverage with synthetic terrain.
   await page.keyboard.press('t');
   await page.waitForFunction(() => window.__CHANDRA_TERRAIN__?.gridSize === 257, null, { timeout: 30000 * SCALE });
   await page.getByLabel('Source', { exact: true }).selectOption('real');
+  await page.locator('#terrain-dataset').selectOption('curated-pgda-site01-local');
+  await page.locator('#terrain-lat').fill('-80');
+  await page.locator('#terrain-lon').fill('0');
   await page.getByRole('button', { name: /Build terrain/ }).click();
-  await page.waitForSelector('text=No DEM configured');
-  assert(await page.locator('[role="alert"]').first().innerText().then((t) => t.includes('No DEM configured')), 'real mode never silently falls back');
+  await page.locator('.terrain-lab [role="alert"]').waitFor();
+  assert((await terrainState()).mode === 'synthetic', 'failed real request retains the explicitly labelled prior demo');
   await page.getByLabel('Source', { exact: true }).selectOption('synthetic');
+  await page.locator('#terrain-lat').fill('-89.5');
+  await page.locator('#terrain-lon').fill('45');
   await page.getByRole('button', { name: /Build terrain/ }).click();
   await page.waitForFunction(() => window.__CHANDRA_TERRAIN__?.gridSize === 257);
 

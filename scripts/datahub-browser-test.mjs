@@ -295,11 +295,21 @@ try {
   const requested = tileRequests.map((u) => /\/(\d+\/\d+\/\d+)\.png$/.exec(u)[1]).sort();
   assert(level === 4 && JSON.stringify(requested) === JSON.stringify([...expected].sort()), `requested tiles ${requested} equal the first-principles set ${expected}`);
   assert(tileRequests.every((u) => u.startsWith('https://trek.nasa.gov/tiles/Moon/SP/LRO_LOLA_Shade_SPole875_5mp_v04/1.0.0/default/default028mm/')), 'tile URLs follow the documented Trek REST template');
-  const stage = await page.locator('.polar-stage').boundingBox();
+  // Read the stage and every tile in one layout snapshot. Separate protocol
+  // calls can straddle scroll anchoring or a layout update and compare viewport
+  // coordinates from different instants, even when the relative geometry is right.
+  const geometry = await page.evaluate(() => {
+    const stage = document.querySelector('.polar-stage');
+    if (!stage) throw new Error('Missing polar stage');
+    const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width }; };
+    return { stage: box(stage), tiles: Object.fromEntries([...stage.querySelectorAll('img[data-tile]')].map(el => [el.getAttribute('data-tile'), box(el)])) };
+  });
+  const stage = geometry.stage;
   const kCss = stage.width / SIZE;
   for (const key of expected) {
     const [, r, c] = key.split('/').map(Number);
-    const box = await page.locator(`img[data-tile="${key}"]`).boundingBox();
+    const box = geometry.tiles[key];
+    assert(box, `tile ${key} is rendered`);
     const gx = TOP_LEFT[0] + c * span, gy = TOP_LEFT[1] - r * span;
     near(box.x - stage.x, (SIZE / 2 + (gx / rho(5)) * RADIUS) * kCss, 0.6, `tile ${key} left edge`);
     near(box.y - stage.y, (SIZE / 2 - (gy / rho(5)) * RADIUS) * kCss, 0.6, `tile ${key} top edge`);
@@ -503,15 +513,31 @@ try {
   const panel = page.locator('[data-testid="terrain-data-panel"]');
   await panel.waitFor();
   await page.waitForFunction(() => document.querySelector('#terrain-dataset') !== null, null, { timeout: 30000 });
-  assert((await page.locator('[data-testid="terrain-backend-chip"]').innerText()).trim().toUpperCase() === 'API ONLINE · NO DEM', 'backend without a DEM is reported as such');
-  assert(/No DEM configured/.test(await panel.locator('[data-testid="dataset-not-ready"]').innerText()), 'the missing DEM is explained');
-  assert(await panel.locator('[data-testid="model-eligibility"]').getAttribute('data-level') === 'demo', 'the synthetic model is labelled demonstration-only');
-  // Real mode without a dataset fails loudly and never substitutes synthetic terrain.
+  const initial = await page.evaluate(() => fetch('/api/datasets').then(r => r.json()));
+  assert(initial.datasets.some(d => d.id === 'configured' && !d.ready), 'missing configured DEM is disclosed');
+  const curated = initial.datasets.filter(d => d.kind === 'curated' && d.ready);
+  assert(curated.some(d => d.id === 'curated-pgda-site01-local') && curated.some(d => d.id === 'curated-pgda-site04-local'), 'repository crops are available');
+  assert((await page.locator('[data-testid="terrain-backend-chip"]').innerText()).toUpperCase().includes('CURATED'), 'backend reports curated datasets');
+  assert(await panel.locator('[data-testid="model-eligibility"]').getAttribute('data-level') === 'demo', 'the initial synthetic model is labelled demonstration-only');
+  // A request outside the selected real crop must fail rather than substitute synthetic data.
   await page.locator('#terrain-mode').selectOption('real');
+  await page.locator('#terrain-lat').fill('-80');
+  await page.locator('#terrain-lon').fill('0');
   await page.getByRole('button', { name: 'Build terrain' }).click();
-  await page.locator('.terrain-lab [role="alert"]', { hasText: 'No DEM configured' }).waitFor();
-  assert((await page.evaluate(() => window.__CHANDRA_TERRAIN__?.mode)) === 'synthetic', 'a failed real build leaves the labelled synthetic model in place');
+  await page.locator('.terrain-lab [role="alert"]').waitFor();
+  assert((await page.evaluate(() => window.__CHANDRA_TERRAIN__?.mode)) === 'synthetic', 'an out-of-coverage real build does not substitute terrain');
+  await page.locator('#terrain-dataset').selectOption('curated-pgda-site01-local');
+  assert(/Barker et al\. \(2021\)/.test(await panel.innerText()), 'curated source citation is visible');
+  assert(/matched the complete NASA PGDA surface file/i.test(await panel.innerText()), 'source byte comparison is visible');
+  assert(/not scientific validation/i.test(await panel.innerText()), 'scientific validation limitation is visible');
+  await page.locator('#terrain-lat').fill('-89.5');
+  await page.locator('#terrain-lon').fill('222');
+  await page.locator('#terrain-radius').fill('0.5');
+  await page.getByRole('button', { name: 'Build terrain' }).click();
+  await page.waitForFunction(() => window.__CHANDRA_TERRAIN__?.requestMode === 'real' && window.__CHANDRA_TERRAIN__?.datasetId === 'curated-pgda-site01-local', null, { timeout: 60000 });
   await page.locator('#terrain-mode').selectOption('synthetic');
+  await page.locator('#terrain-lat').fill('-89.5');
+  await page.locator('#terrain-lon').fill('45');
   // Plan → download
   await page.locator('#terrain-radius').fill('2');
   assert(await panel.getByRole('button', { name: /Download subset/ }).isDisabled(), 'download requires an estimate first');
@@ -545,7 +571,7 @@ try {
   assert(/16-bit signed integer/.test(metaText) && /compression Deflate/.test(metaText) && /2020-01-01T00:00:00Z → 2035-12-31T23:59:59Z/.test(metaText) && /View only/i.test(metaText)
     && /product_id: lola-ldem-80s-20mpp-adj/.test(metaText) && /"source_pixel_window":\[110,110,292,292\]/.test(metaText) && /"sha256":"[0-9a-f]{64}"/.test(metaText), `full metadata shows raster, frame interval and acquisition provenance (got "${metaText.replace(/\s+/g, ' ').slice(0, 1800)}")`);
   const listed = await page.evaluate(() => fetch('/api/datasets').then((r) => r.json()));
-  assert(listed.datasets.length === 2 && listed.datasets[1].ready === true && listed.datasets[1].source.provenance.product_id === 'lola-ldem-80s-20mpp-adj', 'the API lists the acquired dataset with provenance');
+  assert(listed.datasets.some(d => d.id === datasetId && d.ready === true && d.source.provenance.product_id === 'lola-ldem-80s-20mpp-adj'), 'the API lists the acquired dataset with provenance');
   // Horizon from the acquired dataset
   await page.getByRole('button', { name: 'Compute 360° horizon' }).click();
   await page.waitForFunction(() => (window.__CHANDRA_TERRAIN__?.horizon?.bins ?? 0) > 0, null, { timeout: 60000 });

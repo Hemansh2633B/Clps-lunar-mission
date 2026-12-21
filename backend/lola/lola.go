@@ -475,9 +475,8 @@ func OpenRemote(ctx context.Context, o Options) (*terrain.DEM, *RangeReader, err
 		}
 		d.Info.Provenance["assumption_checks"] = provChecks
 	}
-	// Vertical-uncertainty companion (LDEM_*_ERR): certified only when its
-	// frame, datum, and CRS match the main DEM. A missing or mismatched
-	// companion never blocks acquisition — uncertainty stays uncertified.
+	// ERR companion checks are diagnostic only. Registration and error semantics
+	// are unverified, so no companion is certified by this implementation.
 	if errURL := o.Product.ErrURL; errURL != "" {
 		certified, note := validateErrCompanion(ctx, o, d, errURL)
 		if d.Info.Provenance == nil {
@@ -493,10 +492,9 @@ func OpenRemote(ctx context.Context, o Options) (*terrain.DEM, *RangeReader, err
 }
 
 // validateErrCompanion opens the LDEM_*_ERR companion grid at errURL via range
-// reads and certifies it only when its frame, datum reference radius, and
-// projected lunar CRS match the main DEM. A missing, unrangeable, or mismatched
-// companion returns certified=false with a note; it never blocks the main DEM
-// acquisition.
+// reads for diagnostics, but always returns certified=false: inherited frame
+// and datum metadata, pixel registration and product semantics are insufficient
+// for certification. The companion never blocks the main DEM acquisition.
 func validateErrCompanion(ctx context.Context, o Options, d *terrain.DEM, errURL string) (bool, string) {
 	if !AllowedURL(errURL, o.AllowLoopback) {
 		return false, "companion URL not on the trusted-host allowlist; vertical uncertainty not certified"
@@ -542,7 +540,7 @@ func validateErrCompanion(ctx context.Context, o Options, d *terrain.DEM, errURL
 		return false, "companion grid failed datum/frame validation; vertical uncertainty not certified"
 	}
 	defer ed.Close()
-	// Certification requires matching frame, datum radius, and projected lunar CRS.
+	// These diagnostic comparisons alone cannot establish certification.
 	if ed.Info.LunarReferenceFrame != d.Info.LunarReferenceFrame {
 		return false, "companion grid frame " + ed.Info.LunarReferenceFrame + " differs from DEM frame " + d.Info.LunarReferenceFrame + "; vertical uncertainty not certified"
 	}
@@ -704,30 +702,23 @@ func Extract(d *terrain.DEM, plan *Plan, product Product, now time.Time, transfe
 		"scientific_validation": "Not independently validated; review source product documentation.",
 		"acquired_by":           terrain.Engine,
 	}
-	// Carry ERR companion certification through to subset provenance so
-	// terrain.Inspect can set VerticalUncertaintyM / VerticalUncertaintyCertified.
-	if v, ok := d.Info.Provenance["err_certified"]; ok {
-		prov["err_certified"] = v
-	}
 	if v, ok := d.Info.Provenance["err_validation_note"]; ok {
 		prov["err_validation_note"] = v
-	}
-	if v, ok := d.Info.Provenance["err_url"]; ok {
-		prov["err_url"] = v
 	}
 	for k, v := range transfer {
 		prov[k] = v
 	}
-	// Per-cell vertical uncertainty from the LDEM_*_ERR companion grid, when
-	// certified against the DEM's frame/datum/CRS in OpenRemote.
-	if certified, _ := prov["err_certified"].(bool); certified {
-		if maxErrM, err := readErrWindow(d, plan, product.ErrURL); err == nil {
-			prov["vertical_uncertainty_m"] = maxErrM
-			prov["vertical_uncertainty_certified"] = true
-			config["vertical_uncertainty_m"] = maxErrM
-			config["vertical_uncertainty_certified"] = true
-		}
+	// Neither caller-supplied assumptions nor transfer metadata can re-enable
+	// legacy companion certification or introduce a purported bound.
+	delete(config, "vertical_uncertainty_m")
+	delete(config, "vertical_uncertainty_certified")
+	delete(prov, "vertical_uncertainty_m")
+	delete(prov, "vertical_uncertainty_certified")
+	delete(prov, "err_url")
+	if v, ok := d.Info.Provenance["err_url"]; ok {
+		prov["err_url"] = v
 	}
+	prov["err_certified"] = false
 	config["subset_provenance"] = prov
 	// Check that no crop/serialization step changed the native landing height.
 	check, err := geotiff.Open(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
@@ -747,7 +738,7 @@ func Extract(d *terrain.DEM, plan *Plan, product Product, now time.Time, transfe
 
 // readErrWindow opens the LDEM_*_ERR companion grid at errURL, reads the same
 // pixel window as the main DEM subset, converts raw samples to metres, and
-// returns the maximum height-error value (conservative for landing navigation).
+// returns the maximum scaled sample, not a validated uncertainty bound.
 // It never blocks the subset: any failure returns an error the caller ignores.
 func readErrWindow(d *terrain.DEM, plan *Plan, errURL string) (float64, error) {
 	left, top, width, height := plan.Window[0], plan.Window[1], plan.Window[2], plan.Window[3]
